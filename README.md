@@ -1,0 +1,237 @@
+# Google Maps Lead Generator
+
+## About
+
+Google Maps Lead Generator is a Go-based tool that searches Google Maps for businesses and collects lead details such as name, category, address, phone number, website, rating, reviews, location, and available email addresses. It can export collected results directly to Google Sheets through a Google Apps Script webhook.
+
+The tool can help sales teams, agencies, researchers, and local businesses build targeted lead lists. It is suitable for prospecting, market research, competitor discovery, and creating business directories. Users should use it responsibly and comply with Google Maps terms, applicable laws, and data protection requirements.
+
+## Setup
+
+Setup instructions for running the lead scraper and exporting results to Google Sheets.
+
+## Prerequisites
+
+Before starting, install:
+
+- Go (use the version declared in `src/go.mod`)
+- PostgreSQL only if you want to prepare a city database
+- `wget` or `curl` and `unzip` for downloading GeoNames data
+- A Google account with access to Google Sheets and Google Apps Script
+
+## 1. Install Go dependencies
+
+From the repository root:
+
+```bash
+cd src
+go mod tidy
+```
+
+## 2. Install the browser used by the scraper
+
+```bash
+cd src
+go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps chromium
+```
+
+On Linux, if package installation reports missing system libraries, run the command with a user that has permission to install system packages.
+
+## 3. Configure the search and Google Sheets webhook
+
+The search query is currently configured in `src/main.go`:
+
+```go
+cfg := dtos.DefaultScrapeConfig("Cafe in baner")
+```
+
+Replace `Cafe in baner` with the Google Maps search query you want to use.
+
+The Google Apps Script webhook values are also in `src/main.go`:
+
+```go
+var sheet_url = "YOUR_APPS_SCRIPT_WEB_APP_URL"
+var sheet_token = "YOUR_SECRET_TOKEN"
+```
+
+Replace both values with credentials for your own deployment. Do not commit real webhook credentials.
+
+The existing `.env` file is not loaded by the current Go code. Until the code is updated to read environment variables, configure `sheet_url` and `sheet_token` directly in `src/main.go`.
+
+### Google Apps Script setup
+
+1. Open Google Apps Script: https://script.google.com/
+2. Create a project.
+3. Add a script that accepts a JSON POST body containing:
+
+```json
+{
+  "token": "YOUR_SECRET_TOKEN",
+  "places": []
+}
+```
+
+4. Validate that `token` matches the token in `src/main.go`.
+5. Append the entries in `places` to the destination sheet.
+6. Return JSON containing the number of records added:
+
+```json
+{
+  "added": 10,
+  "error": ""
+}
+```
+
+7. Deploy the script as a web app.
+8. Allow access to the required users or "Anyone" according to your organization's policy.
+9. Copy the deployed web app URL into `sheet_url` in `src/main.go`.
+
+If a real Apps Script URL or token was committed previously, revoke or rotate it before using the project.
+
+## 4. Run the scraper
+
+From `src`:
+
+```bash
+go run .
+```
+
+The program prints a warning and continues when scraping or sheet upload returns an error. Check the terminal output for the final number of places added.
+
+## Optional: Prepare a PostgreSQL city table
+
+The scraper does not require this city table for its current execution. Use these steps only if you are maintaining a local GeoNames India city dataset.
+
+### Download India city data
+
+```bash
+cd /tmp
+curl -O https://download.geonames.org/export/dump/IN.zip
+unzip IN.zip
+```
+
+This creates `IN.txt` in the download directory.
+
+### Create the staging table
+
+Connect to PostgreSQL and run:
+
+```sql
+CREATE TABLE geonames_staging (
+    geonameid BIGINT,
+    name TEXT,
+    asciiname TEXT,
+    alternatenames TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    feature_class CHAR(1),
+    feature_code TEXT,
+    country_code CHAR(2),
+    cc2 TEXT,
+    admin1_code TEXT,
+    admin2_code TEXT,
+    admin3_code TEXT,
+    admin4_code TEXT,
+    population BIGINT,
+    elevation INTEGER,
+    dem INTEGER,
+    timezone TEXT,
+    modification_date DATE
+);
+```
+
+### Import the GeoNames file
+
+For a server-side PostgreSQL file path:
+
+```sql
+COPY geonames_staging
+FROM '/absolute/path/to/IN.txt'
+WITH (
+    FORMAT text,
+    DELIMITER E'\t',
+    NULL ''
+);
+```
+
+For a local file accessed from `psql`, use:
+
+```sql
+\copy geonames_staging FROM '/absolute/path/to/IN.txt' WITH (FORMAT text, DELIMITER E'\t', NULL '')
+```
+
+Verify the import:
+
+```sql
+SELECT COUNT(*) FROM geonames_staging;
+```
+
+### Create the city table
+
+```sql
+CREATE TABLE cities (
+    id BIGSERIAL PRIMARY KEY,
+    geoname_id BIGINT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    ascii_name TEXT,
+    country_code CHAR(2) NOT NULL,
+    admin1_code TEXT,
+    admin2_code TEXT,
+    population BIGINT DEFAULT 0,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    feature_code TEXT,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+Create indexes:
+
+```sql
+CREATE INDEX idx_cities_country ON cities(country_code);
+CREATE INDEX idx_cities_population ON cities(population DESC);
+CREATE INDEX idx_cities_name ON cities(name);
+```
+
+Insert populated Indian places with at least 100,000 residents:
+
+```sql
+INSERT INTO cities (
+    geoname_id,
+    name,
+    ascii_name,
+    country_code,
+    admin1_code,
+    admin2_code,
+    population,
+    latitude,
+    longitude,
+    feature_code
+)
+SELECT
+    geonameid,
+    name,
+    asciiname,
+    country_code,
+    admin1_code,
+    admin2_code,
+    COALESCE(population, 0),
+    latitude,
+    longitude,
+    feature_code
+FROM geonames_staging
+WHERE feature_class = 'P'
+  AND country_code = 'IN'
+  AND population >= 100000
+ON CONFLICT (geoname_id) DO NOTHING;
+```
+
+## Troubleshooting
+
+- **Browser install fails:** Re-run the Playwright browser command with system dependency installation enabled.
+- **No places are found:** Change the search query, verify internet access, and try a lower scrape depth or fewer concurrent jobs.
+- **The Google Sheets upload fails:** Confirm that the Apps Script URL is a deployed web app URL, the token matches, and the script returns HTTP 200 JSON.
+- **The script reports an HTTP status error:** Re-deploy the Apps Script and copy the new web app URL into `src/main.go`.
+- **GeoNames import reports permissions:** Use `\copy` in `psql` for a file on your local machine, or give PostgreSQL's server process read access to the file path.
