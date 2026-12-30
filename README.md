@@ -60,33 +60,20 @@ The existing `.env` file is not loaded by the current Go code. Until the code is
 
 ### Google Apps Script setup
 
-1. Open Google Apps Script: https://script.google.com/
-2. Create a project.
-3. Add a script that accepts a JSON POST body containing:
+Use the provided script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs). It creates or updates a `Leads` tab, writes the lead column headers, prevents duplicate entries using the Google Maps link, and returns the number of added rows.
 
-```json
-{
-  "token": "YOUR_SECRET_TOKEN",
-  "places": []
-}
-```
+1. Open the Google Sheet where leads should be saved.
+2. In the sheet, select **Extensions > Apps Script**.
+3. Replace the default Apps Script code with the contents of [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs).
+4. Change the `TOKEN` value in the script to a private token of your choice. Set the same token in `sheet_token` in `src/main.go`.
+5. Save the script project. You can change `TAB_NAME` if you prefer a sheet tab name other than `Leads`.
+6. Select **Deploy > New deployment**.
+7. Choose **Web app** as the deployment type.
+8. Set **Execute as** to your account and configure access according to your organization's policy.
+9. Deploy the script and copy the generated web app URL.
+10. Set `sheet_url` in `src/main.go` to the deployed web app URL.
 
-4. Validate that `token` matches the token in `src/main.go`.
-5. Append the entries in `places` to the destination sheet.
-6. Return JSON containing the number of records added:
-
-```json
-{
-  "added": 10,
-  "error": ""
-}
-```
-
-7. Deploy the script as a web app.
-8. Allow access to the required users or "Anyone" according to your organization's policy.
-9. Copy the deployed web app URL into `sheet_url` in `src/main.go`.
-
-If a real Apps Script URL or token was committed previously, revoke or rotate it before using the project.
+If the repository or script contains a previously used real token or web app URL, revoke or rotate it before deployment.
 
 ## 4. Run the scraper
 
