@@ -1,0 +1,99 @@
+- go mod tidy
+- go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps chromium
+- citires download: https://download.geonames.org/export/dump/IN.zip
+- unzip them
+- stg table  for cities 
+CREATE TABLE geonames_staging (
+    geonameid BIGINT,
+    name TEXT,
+    asciiname TEXT,
+    alternatenames TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    feature_class CHAR(1),
+    feature_code TEXT,
+    country_code CHAR(2),
+    cc2 TEXT,
+    admin1_code TEXT,
+    admin2_code TEXT,
+    admin3_code TEXT,
+    admin4_code TEXT,
+    population BIGINT,
+    elevation INTEGER,
+    dem INTEGER,
+    timezone TEXT,
+    modification_date DATE
+);
+- import from the file in pg-commad
+COPY geonames_staging
+FROM '/location/IN.txt'
+WITH (
+    FORMAT text,
+    DELIMITER E'\t',
+    NULL ''
+);
+- get the count: SELECT COUNT(*) FROM geonames_staging;
+- citires schema 
+CREATE TABLE cities (
+    id BIGSERIAL PRIMARY KEY,
+
+    geoname_id BIGINT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    ascii_name TEXT,
+
+    country_code CHAR(2) NOT NULL,
+    admin1_code TEXT,
+    admin2_code TEXT,
+
+    population BIGINT DEFAULT 0,
+
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+
+    feature_code TEXT,
+
+    is_active BOOLEAN DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+- index citires table 
+CREATE INDEX idx_cities_country
+ON cities(country_code);
+
+CREATE INDEX idx_cities_population
+ON cities(population DESC);
+
+CREATE INDEX idx_cities_name
+ON cities(name);
+
+
+- save the major citires:
+INSERT INTO cities (
+    geoname_id,
+    name,
+    ascii_name,
+    country_code,
+    admin1_code,
+    admin2_code,
+    population,
+    latitude,
+    longitude,
+    feature_code
+)
+SELECT
+    geonameid,
+    name,
+    asciiname,
+    country_code,
+    admin1_code,
+    admin2_code,
+    COALESCE(population, 0),
+    latitude,
+    longitude,
+    feature_code
+FROM geonames_staging
+WHERE feature_class = 'P'
+  AND country_code = 'IN'
+  AND population >= 100000
+ON CONFLICT (geoname_id) DO NOTHING;
