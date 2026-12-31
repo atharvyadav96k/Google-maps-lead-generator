@@ -215,6 +215,16 @@ WHERE feature_class = 'P'
 ON CONFLICT (geoname_id) DO NOTHING;
 ```
 
+## Optional: Search locations offline
+
+[`map-service/`](map-service/README.md) imports OpenStreetMap data for India into PostgreSQL and serves a small API that finds localities by name or lists every locality in a city, such as Pune. The lead scraper does not depend on it.
+
+```bash
+cd map-service
+./osm.sh all
+./osm.sh api
+```
+
 ## Troubleshooting
 
 - **Browser install fails:** Re-run the Playwright browser command with system dependency installation enabled.
