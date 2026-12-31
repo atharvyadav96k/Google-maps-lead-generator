@@ -42,12 +42,13 @@ On Linux, if package installation reports missing system libraries, run the comm
 The scraper looks up the localities of a city and runs one search in each, such as `Cafe in Kothrud, Pune`. Set what to search for at the top of `src/main.go`:
 
 ```go
-const (
-	category        = "Cafe"
-	city            = "Pune"
-	timeoutPerQuery = 2 * time.Minute
+var (
+	category = helpers.EnvOr("CATEGORY", "Cafe")
+	city     = helpers.EnvOr("CITY", "Pune")
 )
 ```
+
+You can also set them for a single run: `CATEGORY=Gym CITY=Mumbai go run .`
 
 The localities come from the location API, which must be running before you start the scraper. See [`map-service/`](map-service/README.md) for the one-time setup.
 
@@ -94,7 +95,33 @@ Then, in a second terminal, from `src`:
 go run .
 ```
 
-The program prints a warning and continues when scraping or sheet upload returns an error. Check the terminal output for the final number of places added.
+Results are saved to the sheet after every 5 localities. If a save fails, those places are sent again with the next batch. Pressing `Ctrl+C` saves what was found so far and stops.
+
+## Run with Docker
+
+Docker runs the location API and the scraper. They use the `leadgen-postgres` container already on this machine, with the map data imported as described in [`map-service/`](map-service/README.md). This setup needs Linux, because it uses host networking.
+
+Create `db.env` in the repository root once. Git ignores it:
+
+```bash
+PGUSER=your_database_user
+PGPASSWORD=your_database_password
+PGDATABASE=leadgen
+```
+
+Then:
+
+```bash
+docker compose --profile scrape build                      # once, and after code changes
+docker compose up -d                                       # start the API; it restarts by itself
+docker compose run --rm scraper                            # scrape cafes in Pune
+CATEGORY=Gym CITY=Mumbai docker compose run --rm scraper   # scrape something else
+docker compose down                                        # stop the API; the database keeps running
+```
+
+Stop any `./osm.sh api` running in a terminal first, because both use port 8080.
+
+`SHEET_URL` and `SHEET_TOKEN` can be set the same way to use another sheet. The values in `src/main.go` are compiled into the scraper image, so do not push that image to a public registry.
 
 ## Optional: Prepare a PostgreSQL city table
 

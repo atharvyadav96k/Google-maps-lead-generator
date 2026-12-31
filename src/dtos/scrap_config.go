@@ -15,7 +15,7 @@ func DefaultScrapeConfig(queries ...string) ScrapeConfig {
 	return ScrapeConfig{
 		Queries:      queries,
 		Language:     "en",
-		Depth:        5,
+		Depth:        10,
 		ExtractEmail: true,
 		Concurrency:  2,
 		Timeout:      5 * time.Minute,
