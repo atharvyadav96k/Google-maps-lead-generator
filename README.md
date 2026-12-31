@@ -39,13 +39,17 @@ On Linux, if package installation reports missing system libraries, run the comm
 
 ## 3. Configure the search and Google Sheets webhook
 
-The search query is currently configured in `src/main.go`:
+The scraper looks up the localities of a city and runs one search in each, such as `Cafe in Kothrud, Pune`. Set what to search for at the top of `src/main.go`:
 
 ```go
-cfg := dtos.DefaultScrapeConfig("Cafe in baner")
+const (
+	category        = "Cafe"
+	city            = "Pune"
+	timeoutPerQuery = 2 * time.Minute
+)
 ```
 
-Replace `Cafe in baner` with the Google Maps search query you want to use.
+The localities come from the location API, which must be running before you start the scraper. See [`map-service/`](map-service/README.md) for the one-time setup.
 
 The Google Apps Script webhook values are also in `src/main.go`:
 
@@ -77,7 +81,14 @@ If the repository or script contains a previously used real token or web app URL
 
 ## 4. Run the scraper
 
-From `src`:
+Start the location API in one terminal:
+
+```bash
+cd map-service
+./osm.sh api
+```
+
+Then, in a second terminal, from `src`:
 
 ```bash
 go run .
@@ -215,9 +226,9 @@ WHERE feature_class = 'P'
 ON CONFLICT (geoname_id) DO NOTHING;
 ```
 
-## Optional: Search locations offline
+## Location service
 
-[`map-service/`](map-service/README.md) imports OpenStreetMap data for India into PostgreSQL and serves a small API that finds localities by name or lists every locality in a city, such as Pune. The lead scraper does not depend on it.
+[`map-service/`](map-service/README.md) imports OpenStreetMap data for India into PostgreSQL and serves a small API that finds localities by name or lists every locality in a city, such as Pune. The lead scraper uses it to decide where to search.
 
 ```bash
 cd map-service
