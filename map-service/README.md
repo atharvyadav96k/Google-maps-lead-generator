@@ -10,6 +10,10 @@ or Overpass at runtime.
 - `osmium-tool`, `curl`, `jq` and Go: `sudo apt-get install -y osmium-tool curl jq`
 - About 2.5 GB of free disk space for the map file and extract
 
+The Docker setup in the repository root starts from `sql/seed.sql.xz`, a copy of the
+imported places without the boundary shapes, which the API does not need. Use the
+steps below only to import newer map data.
+
 ## Quick start
 
 ```bash
@@ -31,6 +35,7 @@ cd map-service
 | `./osm.sh list ward Pune` | Any other type: `village`, `ward`, `locality`, ... |
 | `./osm.sh count` | Locations by type |
 | `./osm.sh update` | Get a newer map file, if there is one, and re-import it |
+| `./osm.sh seed` | Save the imported data to `sql/seed.sql.xz` for new machines |
 
 An interrupted download resumes when you run the command again. An import runs in
 one transaction, so if it fails, the previous data stays in place. Location IDs
@@ -83,5 +88,6 @@ is also mapped as a ward. The API leaves those out.
 Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Show this
 attribution wherever you display the data. If you publicly share a database derived
-from it, that database must be offered under the ODbL too. API responses include the
+from it, that database must be offered under the ODbL too. This applies to
+`sql/seed.sql.xz`, which is offered under the ODbL. API responses include the
 attribution text.

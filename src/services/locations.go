@@ -5,16 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"google-maps-lead-generator/dtos"
+	"google-maps-lead-generator/helpers"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 )
 
-const (
-	locationAPI      = "http://127.0.0.1:8080/api/locations"
-	locationPageSize = 1000
-)
+const locationPageSize = 1000
+
+var locationAPI = helpers.EnvOr("LOCATION_API", "http://127.0.0.1:8080") + "/api/locations"
 
 func SearchLocation(ctx context.Context, name string) ([]dtos.Location, error) {
 	page, err := getLocations(ctx, "/search", url.Values{"q": {name}})
@@ -51,7 +51,7 @@ func getLocations(ctx context.Context, path string, query url.Values) (dtos.Loca
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("call location API (start it with map-service/osm.sh api): %w", err)
+		return result, fmt.Errorf("call location API: %w", err)
 	}
 	defer resp.Body.Close()
 

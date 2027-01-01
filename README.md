@@ -6,118 +6,57 @@ Google Maps Lead Generator is a Go-based tool that searches Google Maps for busi
 
 The tool can help sales teams, agencies, researchers, and local businesses build targeted lead lists. It is suitable for prospecting, market research, competitor discovery, and creating business directories. Users should use it responsibly and comply with Google Maps terms, applicable laws, and data protection requirements.
 
-## Setup
+## Quick start
 
-Setup instructions for running the lead scraper and exporting results to Google Sheets.
+You need Git and Docker with Compose on the machine.
 
-## Prerequisites
+1. Clone the repo:
 
-Before starting, install:
+   ```bash
+   git clone https://github.com/atharvyadav96k/Google-maps-lead-generator.git
+   cd Google-maps-lead-generator
+   ```
 
-- Go (use the version declared in `src/go.mod`)
-- PostgreSQL only if you want to prepare a city database
-- `wget` or `curl` and `unzip` for downloading GeoNames data
-- A Google account with access to Google Sheets and Google Apps Script
+2. Put your `.env` file in this folder. For a new one, copy `.env.example` to `.env` and fill it in. Git ignores `.env`; never commit it.
 
-## 1. Install Go dependencies
+3. Run it:
 
-From the repository root:
+   ```bash
+   docker compose run --rm --build scraper
+   ```
 
-```bash
-cd src
-go mod tidy
-```
+It starts the database, loads the map data on the first run, starts the location API, asks what to search for and in which city, then scrapes into your Google Sheet. The first run takes longer because it downloads the images and a browser.
 
-## 2. Install the browser used by the scraper
+To skip the questions: `CATEGORY=Gym CITY=Mumbai docker compose run --rm --build scraper`
+
+Results are saved to the sheet after every 5 localities. If a save fails, those places are sent again with the next batch. Pressing `Ctrl+C` saves what was found so far and stops.
+
+The database and API keep running between scrapes. `docker compose down` stops them and keeps the data; `docker compose down -v` also deletes the database. The database gets a free port on `127.0.0.1`; set `DB_PORT=5432` in `.env` for a fixed one.
+
+## Google Sheets setup
+
+Use the provided script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs). It creates or updates a `Leads` tab, prevents duplicate entries using the Google Maps link, and returns the number of added rows.
+
+1. Open the Google Sheet where leads should be saved and select **Extensions > Apps Script**.
+2. Replace the default code with the contents of the script, and change `TOKEN` to a private token of your choice. Set the same token as `SHEET_TOKEN` in `.env`.
+3. Select **Deploy > New deployment**, choose **Web app**, set **Execute as** to your account, and configure access according to your organization's policy.
+4. Copy the generated web app URL into `SHEET_URL` in `.env`.
+
+## Run without Docker for the scraper
+
+For development, with Go (the version in `src/go.mod`) installed. Install the browser once:
 
 ```bash
 cd src
 go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps chromium
 ```
 
-On Linux, if package installation reports missing system libraries, run the command with a user that has permission to install system packages.
-
-## 3. Configure the search and Google Sheets webhook
-
-The scraper looks up the localities of a city and runs one search in each, such as `Cafe in Kothrud, Pune`. It asks for both when it starts:
-
-```
-What to search for (e.g. Cafe): Gym
-City (e.g. Pune): Mumbai
-```
-
-To skip the questions, for example in a scheduled job, set them for that run: `CATEGORY=Gym CITY=Mumbai go run .`
-
-The localities come from the location API, which must be running before you start the scraper. See [`map-service/`](map-service/README.md) for the one-time setup.
-
-The Google Apps Script webhook values are also in `src/main.go`:
-
-```go
-var sheet_url = "YOUR_APPS_SCRIPT_WEB_APP_URL"
-var sheet_token = "YOUR_SECRET_TOKEN"
-```
-
-Replace both values with credentials for your own deployment. Do not commit real webhook credentials.
-
-The existing `.env` file is not loaded by the current Go code. Until the code is updated to read environment variables, configure `sheet_url` and `sheet_token` directly in `src/main.go`.
-
-### Google Apps Script setup
-
-Use the provided script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs). It creates or updates a `Leads` tab, writes the lead column headers, prevents duplicate entries using the Google Maps link, and returns the number of added rows.
-
-1. Open the Google Sheet where leads should be saved.
-2. In the sheet, select **Extensions > Apps Script**.
-3. Replace the default Apps Script code with the contents of [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs).
-4. Change the `TOKEN` value in the script to a private token of your choice. Set the same token in `sheet_token` in `src/main.go`.
-5. Save the script project. You can change `TAB_NAME` if you prefer a sheet tab name other than `Leads`.
-6. Select **Deploy > New deployment**.
-7. Choose **Web app** as the deployment type.
-8. Set **Execute as** to your account and configure access according to your organization's policy.
-9. Deploy the script and copy the generated web app URL.
-10. Set `sheet_url` in `src/main.go` to the deployed web app URL.
-
-If the repository or script contains a previously used real token or web app URL, revoke or rotate it before deployment.
-
-## 4. Run the scraper
-
-Start the location API in one terminal:
+Start the database with `docker compose up -d db`, then the API with `./osm.sh api` in `map-service`. In a second terminal, from `src`:
 
 ```bash
-cd map-service
-./osm.sh api
-```
-
-Then, in a second terminal, from `src`:
-
-```bash
+set -a; . ../.env; set +a
 go run .
 ```
-
-Results are saved to the sheet after every 5 localities. If a save fails, those places are sent again with the next batch. Pressing `Ctrl+C` saves what was found so far and stops.
-
-## Run with Docker
-
-Docker runs the location API and the scraper. They use the `leadgen-postgres` container already on this machine, with the map data imported as described in [`map-service/`](map-service/README.md). This setup needs Linux, because it uses host networking.
-
-Create `db.env` in the repository root once. Git ignores it:
-
-```bash
-PGUSER=your_database_user
-PGPASSWORD=your_database_password
-PGDATABASE=leadgen
-```
-
-Then:
-
-```bash
-docker compose run --rm --build scraper                            # build, start the API, ask what to search, scrape
-CATEGORY=Gym CITY=Mumbai docker compose run --rm --build scraper   # same, without the questions
-docker compose down                                                # stop the API; the database keeps running
-```
-
-Stop any `./osm.sh api` running in a terminal first, because both use port 8080.
-
-`SHEET_URL` and `SHEET_TOKEN` can be set the same way to use another sheet. The values in `src/main.go` are compiled into the scraper image, so do not push that image to a public registry.
 
 ## Optional: Prepare a PostgreSQL city table
 
@@ -251,18 +190,13 @@ ON CONFLICT (geoname_id) DO NOTHING;
 
 ## Location service
 
-[`map-service/`](map-service/README.md) imports OpenStreetMap data for India into PostgreSQL and serves a small API that finds localities by name or lists every locality in a city, such as Pune. The lead scraper uses it to decide where to search.
-
-```bash
-cd map-service
-./osm.sh all
-./osm.sh api
-```
+[`map-service/`](map-service/README.md) imports OpenStreetMap data for India into PostgreSQL and serves a small API that finds localities by name or lists every locality in a city, such as Pune. The lead scraper uses it to decide where to search. Docker loads a ready-made copy of this data, so you only need the import to refresh it.
 
 ## Troubleshooting
 
 - **Browser install fails:** Re-run the Playwright browser command with system dependency installation enabled.
 - **No places are found:** Change the search query, verify internet access, and try a lower scrape depth or fewer concurrent jobs.
 - **The Google Sheets upload fails:** Confirm that the Apps Script URL is a deployed web app URL, the token matches, and the script returns HTTP 200 JSON.
-- **The script reports an HTTP status error:** Re-deploy the Apps Script and copy the new web app URL into `src/main.go`.
+- **The script reports an HTTP status error:** Re-deploy the Apps Script and copy the new web app URL into `.env`.
+- **The database never becomes healthy on the first run:** The data load was probably interrupted. If the database holds nothing else you need, run `docker compose down -v` and start again.
 - **GeoNames import reports permissions:** Use `\copy` in `psql` for a file on your local machine, or give PostgreSQL's server process read access to the file path.

@@ -174,6 +174,18 @@ cmd_import() {
   cmd_count
 }
 
+cmd_seed() {
+  need_db; need xz
+  local out="$SERVICE_DIR/sql/seed.sql.xz"
+  log "writing the data the API needs to $out"
+  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -n osm --no-owner --no-acl \
+    --exclude-table-data='osm.boundaries' --exclude-table-data='osm.boundary_members' \
+    --exclude-table-data='osm.imports' --exclude-table-data='osm.staging_*' \
+    | xz -T0 -6 > "$out.part"
+  mv "$out.part" "$out"
+  log "done ($(size "$out"))"
+}
+
 cmd_status() {
   if [[ -s "$PBF" ]]; then echo "map file:  $PBF ($(size "$PBF"), $(map_version))"
   else echo "map file:  missing (run: $0 download)"; fi
@@ -303,6 +315,7 @@ Pipeline (each step is skipped when already done)
   extract [--force]      pull places and boundaries out of the map file
   import [--force]       load the extract into PostgreSQL
   update                 download --update, then extract and import
+  seed                   save the imported data to sql/seed.sql.xz, which new machines start from
 
 Look things up
   status                 map file, extract and database state
@@ -327,7 +340,7 @@ shift || true
 case "$command" in
   all)            cmd_download; cmd_extract; cmd_import ;;
   update)         cmd_download --update; cmd_extract; cmd_import ;;
-  download|extract|import|status|count|search|list|verify|api) "cmd_$command" "$@" ;;
+  download|extract|import|seed|status|count|search|list|verify|api) "cmd_$command" "$@" ;;
   suburbs)        cmd_list suburb "$@" ;;
   neighbourhoods) cmd_list neighbourhood "$@" ;;
   test-api)       cmd_test_api ;;

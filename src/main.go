@@ -19,10 +19,12 @@ const (
 	timeoutPerQuery = 2 * time.Minute
 )
 
-var sheet_url = helpers.EnvOr("SHEET_URL", "https://script.google.com/macros/s/AKfycbxrbbRQ-FPgD3YM1M0G3s6tg_gd3b6O_9Y1Cumyvl15JLZHE8210wTPZpLgpREmu3sv/exec")
-var sheet_token = helpers.EnvOr("SHEET_TOKEN", "IeaTmS9VDuQXZMt181ju7ZRdsqOLi5kTasf9QizY3sUqMx0gXhIhHC8HXhLtoOKgwTl")
-
 func main() {
+	sheet_url, sheet_token := os.Getenv("SHEET_URL"), os.Getenv("SHEET_TOKEN")
+	if sheet_url == "" || sheet_token == "" {
+		log.Fatal("SHEET_URL and SHEET_TOKEN are not set; add them to the .env file")
+	}
+
 	category, err := helpers.EnvOrAsk("CATEGORY", "What to search for (e.g. Cafe): ")
 	if err != nil {
 		log.Fatal(err)

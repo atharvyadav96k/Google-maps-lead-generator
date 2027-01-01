@@ -11,7 +11,8 @@ pune AS (
 checks(description, bad) AS (
     SELECT 'locations were imported', (SELECT count(*) = 0 FROM osm.locations)::int
     UNION ALL
-    SELECT 'boundaries were imported', (SELECT count(*) = 0 FROM osm.boundaries)::int
+    SELECT 'boundaries were imported', (EXISTS (SELECT 1 FROM osm.imports)
+        AND NOT EXISTS (SELECT 1 FROM osm.boundaries))::int
     UNION ALL
     SELECT 'every location has a name and valid coordinates', count(*) FROM osm.locations
     WHERE btrim(name) = '' OR latitude NOT BETWEEN -90 AND 90 OR longitude NOT BETWEEN -180 AND 180

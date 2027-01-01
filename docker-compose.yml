@@ -1,19 +1,41 @@
 name: leadgen-app
 
-# Both services share the host's network, so they reach the existing
-# leadgen-postgres container on 127.0.0.1:5432 without exposing any port.
 services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: leadgen-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PGUSER:?set it in the .env file}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?set it in the .env file}
+      POSTGRES_DB: ${PGDATABASE:?set it in the .env file}
+    ports:
+      - "127.0.0.1:${DB_PORT:-}:5432"
+    volumes:
+      - leadgen_data:/var/lib/postgresql/data
+      - ./map-service/sql/extensions.sql:/docker-entrypoint-initdb.d/20-extensions.sql:ro
+      - ./map-service/sql/seed.sql.xz:/docker-entrypoint-initdb.d/30-seed.sql.xz:ro
+    healthcheck:
+      test: PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -qc "SELECT 1 FROM osm.locations LIMIT 1"
+      interval: 30s
+      timeout: 5s
+      start_period: 10m
+      start_interval: 1s
+
   api:
     build: ./map-service
-    network_mode: host
     restart: unless-stopped
-    env_file: db.env
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
-      PGHOST: 127.0.0.1
-      PGPORT: "5432"
-      API_ADDR: ${API_ADDR:-127.0.0.1:8080}
+      PGHOST: db
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      PGDATABASE: ${PGDATABASE}
+      API_ADDR: 0.0.0.0:8080
     healthcheck:
-      test: wget -qO /dev/null "http://$$API_ADDR/api/locations/search?q=Pune&limit=1"
+      test: wget -qO /dev/null "http://127.0.0.1:8080/api/locations/search?q=Pune&limit=1"
       interval: 30s
       timeout: 5s
       start_period: 30s
@@ -22,7 +44,6 @@ services:
   scraper:
     build: ./src
     profiles: [scrape]
-    network_mode: host
     init: true
     shm_size: 1gb
     stop_grace_period: 2m
@@ -30,7 +51,12 @@ services:
       api:
         condition: service_healthy
     environment:
+      LOCATION_API: http://api:8080
       CATEGORY: ${CATEGORY:-}
       CITY: ${CITY:-}
       SHEET_URL: ${SHEET_URL:-}
       SHEET_TOKEN: ${SHEET_TOKEN:-}
+
+volumes:
+  leadgen_data:
+    name: leadgen_data
