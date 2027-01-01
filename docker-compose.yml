@@ -30,7 +30,7 @@ services:
       api:
         condition: service_healthy
     environment:
-      CATEGORY: ${CATEGORY:-Cafe}
-      CITY: ${CITY:-Pune}
+      CATEGORY: ${CATEGORY:-}
+      CITY: ${CITY:-}
       SHEET_URL: ${SHEET_URL:-}
       SHEET_TOKEN: ${SHEET_TOKEN:-}

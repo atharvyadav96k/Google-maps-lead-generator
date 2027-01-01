@@ -14,11 +14,6 @@ import (
 	"time"
 )
 
-var (
-	category = helpers.EnvOr("CATEGORY", "Cafe")
-	city     = helpers.EnvOr("CITY", "Pune")
-)
-
 const (
 	batchSize       = 5 // localities searched between saves to the sheet
 	timeoutPerQuery = 2 * time.Minute
@@ -28,6 +23,15 @@ var sheet_url = helpers.EnvOr("SHEET_URL", "https://script.google.com/macros/s/A
 var sheet_token = helpers.EnvOr("SHEET_TOKEN", "IeaTmS9VDuQXZMt181ju7ZRdsqOLi5kTasf9QizY3sUqMx0gXhIhHC8HXhLtoOKgwTl")
 
 func main() {
+	category, err := helpers.EnvOrAsk("CATEGORY", "What to search for (e.g. Cafe): ")
+	if err != nil {
+		log.Fatal(err)
+	}
+	city, err := helpers.EnvOrAsk("CITY", "City (e.g. Pune): ")
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

@@ -39,16 +39,14 @@ On Linux, if package installation reports missing system libraries, run the comm
 
 ## 3. Configure the search and Google Sheets webhook
 
-The scraper looks up the localities of a city and runs one search in each, such as `Cafe in Kothrud, Pune`. Set what to search for at the top of `src/main.go`:
+The scraper looks up the localities of a city and runs one search in each, such as `Cafe in Kothrud, Pune`. It asks for both when it starts:
 
-```go
-var (
-	category = helpers.EnvOr("CATEGORY", "Cafe")
-	city     = helpers.EnvOr("CITY", "Pune")
-)
+```
+What to search for (e.g. Cafe): Gym
+City (e.g. Pune): Mumbai
 ```
 
-You can also set them for a single run: `CATEGORY=Gym CITY=Mumbai go run .`
+To skip the questions, for example in a scheduled job, set them for that run: `CATEGORY=Gym CITY=Mumbai go run .`
 
 The localities come from the location API, which must be running before you start the scraper. See [`map-service/`](map-service/README.md) for the one-time setup.
 
@@ -112,11 +110,9 @@ PGDATABASE=leadgen
 Then:
 
 ```bash
-docker compose --profile scrape build                      # once, and after code changes
-docker compose up -d                                       # start the API; it restarts by itself
-docker compose run --rm scraper                            # scrape cafes in Pune
-CATEGORY=Gym CITY=Mumbai docker compose run --rm scraper   # scrape something else
-docker compose down                                        # stop the API; the database keeps running
+docker compose run --rm --build scraper                            # build, start the API, ask what to search, scrape
+CATEGORY=Gym CITY=Mumbai docker compose run --rm --build scraper   # same, without the questions
+docker compose down                                                # stop the API; the database keeps running
 ```
 
 Stop any `./osm.sh api` running in a terminal first, because both use port 8080.

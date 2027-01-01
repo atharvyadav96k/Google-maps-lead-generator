@@ -1,10 +1,33 @@
 package helpers
 
 import (
+	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 )
+
+var stdin = bufio.NewReader(os.Stdin)
+
+// EnvOrAsk returns the environment variable key, or asks in the terminal until something is typed.
+func EnvOrAsk(key, question string) (string, error) {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value, nil
+	}
+	for {
+		fmt.Print(question)
+		line, err := stdin.ReadString('\n')
+		if value := strings.TrimSpace(line); value != "" {
+			return value, nil
+		}
+		if err != nil {
+			fmt.Println()
+			return "", fmt.Errorf("no answer given; run in a terminal or set %s: %w", key, err)
+		}
+	}
+}
 
 func ClearScreen() {
 	var cmd *exec.Cmd
