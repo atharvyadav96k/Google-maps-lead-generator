@@ -1,0 +1,40 @@
+York|England
+Oxford|England
+Cambridge|England
+Norwich|England
+Swindon|England
+Peterborough|England
+Southend-on-Sea|England
+Bournemouth|England
+Luton|England
+Milton Keynes|England
+Northampton|England
+Reading|England
+Brighton|England
+Portsmouth|England
+Southampton|England
+Derby|England
+Plymouth|England
+Wolverhampton|England
+Stoke-on-Trent|England
+Kingston upon Hull|England
+Sunderland|England
+Coventry|England
+Newcastle upon Tyne|England
+Dundee|Scotland
+Aberdeen|Scotland
+Swansea|Wales
+Cardiff|Wales
+Belfast|Northern Ireland
+Nottingham|England
+Leicester|England
+Bradford|England
+Bristol|England
+Liverpool|England
+Edinburgh|Scotland
+Sheffield|England
+Glasgow|Scotland
+Leeds|England
+Birmingham|England
+Manchester|England
+London|England

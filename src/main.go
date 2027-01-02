@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"google-maps-lead-generator/dtos"
 	"google-maps-lead-generator/helpers"
 	"google-maps-lead-generator/services"
 	"log"
+	"math/rand/v2"
 	"os"
 	"os/signal"
 	"slices"
@@ -18,6 +20,16 @@ import (
 const (
 	batchSize       = 5 // areas searched between saves to the sheet
 	timeoutPerQuery = 2 * time.Minute
+
+	// A random pause between batches keeps the number of requests to Google down.
+	minPause = 30 * time.Second
+	maxPause = 90 * time.Second
+
+	maxEmptyBatches = 2 // batches in a row without any result count as being blocked
+
+	// cities.sh acts on these exit codes.
+	exitBlocked = 3
+	exitStopped = 130
 )
 
 func main() {
@@ -58,24 +70,24 @@ func main() {
 
 	var unsaved []dtos.Place
 	var scrapeErr error
-	searched, added := 0, 0
+	searched, added, listed, emptyBatches := 0, 0, 0, 0
+	scraper := services.NewScraper()
 
 	for batch := range slices.Chunk(searches, batchSize) {
 		cfg := dtos.DefaultScrapeConfig(batch...)
 		cfg.Timeout = time.Duration(len(batch)) * timeoutPerQuery
-		places, err := services.ScrapeGoogleMaps(ctx, cfg)
+		result, err := scraper.Scrape(ctx, cfg)
+		blocked := errors.Is(err, services.ErrBlocked)
 		if err != nil {
 			log.Println("Warning:", err)
-			if len(places) == 0 && ctx.Err() == nil {
+			if len(result.Places) == 0 && ctx.Err() == nil && !blocked {
 				scrapeErr = err
 				break
 			}
 		}
-		found := len(places)
-		places = plan.Nearby(places)
-		nearby := len(places)
-		places = services.CleanLeads(places, plan.Country)
-		unsaved = append(unsaved, places...)
+		nearby := plan.Nearby(result.Places)
+		leads := services.CleanLeads(nearby, plan.Country)
+		unsaved = append(unsaved, leads...)
 
 		count, err := save(unsaved)
 		if err != nil {
@@ -85,20 +97,47 @@ func main() {
 			unsaved = nil
 		}
 
-		if ctx.Err() != nil {
-			fmt.Println(label, "Stopped early. Places added in the sheet:", added)
+		if blocked {
+			scrapeErr = services.ErrBlocked
 			break
 		}
+		if ctx.Err() != nil {
+			break
+		}
+
 		searched += len(batch)
-		fmt.Printf("%s Areas searched: %d of %d, places found: %d (left out: %d outside the city, %d without phone or email), added in the sheet so far: %d\n",
-			label, searched, len(searches), found, found-nearby, nearby-len(places), added)
+		listed += result.Listed
+		if result.Empty() {
+			emptyBatches++
+		} else {
+			emptyBatches = 0
+		}
+		if emptyBatches == maxEmptyBatches || (searched == len(searches) && listed == 0) {
+			scrapeErr = fmt.Errorf("%w, or there are no such places: the last searches showed nothing", services.ErrBlocked)
+			break
+		}
+
+		pause := time.Duration(0)
+		if searched < len(searches) {
+			pause = minPause + rand.N(maxPause-minPause)
+		}
+		fmt.Printf("%s Areas searched: %d of %d, new places: %d (left out: %d outside the city, %d without phone or email), already seen: %d, added in the sheet so far: %d%s\n",
+			label, searched, len(searches), len(result.Places), len(result.Places)-len(nearby), len(nearby)-len(leads),
+			result.Listed-result.New, added, pauseText(pause))
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
 
 	for attempt := 1; len(unsaved) > 0; attempt++ {
 		time.Sleep(5 * time.Second)
 		count, err := save(unsaved)
 		if err == nil {
-			fmt.Println(label, "Saved on retry. Places added in the sheet:", added+count)
+			added += count
 			break
 		}
 		log.Println("Warning: retry failed:", err)
@@ -107,12 +146,25 @@ func main() {
 		}
 	}
 
-	if scrapeErr != nil {
+	switch {
+	case errors.Is(scrapeErr, services.ErrBlocked):
+		fmt.Printf("%s BLOCKED after %d of %d areas: %v. Places added in the sheet: %d. Wait several hours before trying again.\n",
+			label, searched, len(searches), scrapeErr, added)
+		os.Exit(exitBlocked)
+	case scrapeErr != nil:
 		log.Fatalf("Stopped after %d of %d areas: %v", searched, len(searches), scrapeErr)
+	case searched < len(searches):
+		fmt.Println(label, "Stopped early. Places added in the sheet:", added)
+		os.Exit(exitStopped)
 	}
-	if searched == len(searches) {
-		fmt.Println(label, "Finished. Places added in the sheet:", added)
+	fmt.Println(label, "Finished. Places added in the sheet:", added)
+}
+
+func pauseText(pause time.Duration) string {
+	if pause == 0 {
+		return ""
 	}
+	return fmt.Sprintf(", next areas in %d seconds", int(pause.Seconds()))
 }
 
 // planSearches uses the country data built into the image, or the location API when there is none.

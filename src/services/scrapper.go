@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"google-maps-lead-generator/dtos"
 
-	"github.com/gosom/google-maps-scraper/deduper"
 	"github.com/gosom/google-maps-scraper/exiter"
 	"github.com/gosom/google-maps-scraper/gmaps"
 	"github.com/gosom/scrapemate"
@@ -30,7 +29,38 @@ func (c *placeCollector) Run(_ context.Context, results <-chan scrapemate.Result
 	return nil
 }
 
-func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place, error) {
+// Scraper searches one city in batches.
+type Scraper struct {
+	seen *seenPlaces
+}
+
+func NewScraper() *Scraper {
+	return &Scraper{seen: &seenPlaces{opened: map[string]bool{}}}
+}
+
+// Batch is the result of one Scrape. Listed counts every place Google showed and New those not
+// opened in an earlier batch.
+type Batch struct {
+	Places []dtos.Place
+	Listed int
+	New    int
+}
+
+// Empty means Google showed nothing, or nothing that could be opened.
+func (b Batch) Empty() bool {
+	return b.Listed == 0 || (b.New > 0 && len(b.Places) == 0)
+}
+
+func (s *Scraper) Scrape(ctx context.Context, cfg dtos.ScrapeConfig) (Batch, error) {
+	s.seen.startBatch()
+	places, err := s.run(ctx, cfg)
+	if err == nil {
+		s.seen.keepBatch()
+	}
+	return Batch{Places: places, Listed: s.seen.listed, New: len(s.seen.batch)}, err
+}
+
+func (s *Scraper) run(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place, error) {
 	if len(cfg.Searches) == 0 {
 		return nil, errors.New("no search queries given")
 	}
@@ -47,6 +77,7 @@ func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place,
 	go monitor.Run(runCtx)
 
 	collector := &placeCollector{}
+	guard := &blockGuard{stop: stop}
 
 	appConfig, err := scrapemateapp.NewConfig(
 		[]scrapemate.ResultWriter{collector},
@@ -65,7 +96,11 @@ func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place,
 	}
 	defer app.Close()
 
-	err = app.Start(runCtx, buildJobs(cfg, monitor)...)
+	err = app.Start(runCtx, s.buildJobs(cfg, monitor, guard)...)
+
+	if guard.blocked.Load() {
+		return collector.places, ErrBlocked
+	}
 
 	if ctx.Err() != nil {
 		return collector.places, fmt.Errorf("scraping stopped early: %w", ctx.Err())
@@ -78,9 +113,7 @@ func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place,
 	return collector.places, nil
 }
 
-func buildJobs(cfg dtos.ScrapeConfig, monitor exiter.Exiter) []scrapemate.IJob {
-	seen := deduper.New()
-
+func (s *Scraper) buildJobs(cfg dtos.ScrapeConfig, monitor exiter.Exiter, guard *blockGuard) []scrapemate.IJob {
 	jobs := make([]scrapemate.IJob, 0, len(cfg.Searches))
 
 	for _, search := range cfg.Searches {
@@ -93,9 +126,9 @@ func buildJobs(cfg dtos.ScrapeConfig, monitor exiter.Exiter) []scrapemate.IJob {
 			search.Coordinates,
 			search.Zoom,
 			gmaps.WithExitMonitor(monitor),
-			gmaps.WithDeduper(seen),
+			gmaps.WithDeduper(s.seen),
 		)
-		jobs = append(jobs, job)
+		jobs = append(jobs, guard.wrap(job))
 	}
 
 	return jobs

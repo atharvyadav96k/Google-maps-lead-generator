@@ -1,3 +1,5 @@
 *.env
 /data/maps
 /data/osm/
+/finished-*.txt
+*.log

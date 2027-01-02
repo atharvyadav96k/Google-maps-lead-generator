@@ -53,6 +53,17 @@ DETACH=1 ./country.sh run usa Austin Gym Texas
 ./country.sh stop leadgen-usa-austin-gym         # saves what was found, then stops
 ```
 
+To work through a list of cities, one at a time with a 3-hour gap between them:
+
+```bash
+nohup ./cities.sh uk Dentist cities/uk.txt > uk-dentist.log 2>&1 &
+grep -E 'START|DONE|FAILED|BLOCKED|STOPPED' uk-dentist.log
+```
+
+The three arguments are the image, the business type and a text file with one `City|State` per line. Without the file, the script asks which list in `cities/` to use. Run the same command again after a restart; finished cities are skipped. `GAP=1h` changes the gap.
+
+To send Google fewer requests, each place is opened once per city and there is a random pause of 30 to 90 seconds between batches. When Google shows its "unusual traffic" page, or two batches in a row show nothing, the scraper saves what it has and stops with `BLOCKED`. `cities.sh` then waits 12 hours (`BLOCK_GAP`) before trying that city again, and gives up after three blocks in a row.
+
 Cities with fewer than 10 mapped localities are also searched on a grid of points across the city. Places far outside the city are left out, because Google mixes in results from near the computer that is searching.
 
 `CITY_DENSITY` (people per km²) sets how large a city is assumed to be when its boundary is unclear: 10000 for India and 2000 elsewhere, unless you set it when building.
