@@ -49,6 +49,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	save := func(places []dtos.Place) (int, error) {
+		// Not ctx: after Ctrl+C, what was already found is still saved.
+		return services.SendToSheet(context.Background(), sheet_url, dtos.WebhookRequest{
+			Token: sheet_token, Country: plan.Country, BusinessType: category,
+			State: plan.State, City: plan.City, Places: places})
+	}
+
 	var unsaved []dtos.Place
 	var scrapeErr error
 	searched, added := 0, 0
@@ -66,10 +73,11 @@ func main() {
 		}
 		found := len(places)
 		places = plan.Nearby(places)
+		nearby := len(places)
+		places = services.CleanLeads(places, plan.Country)
 		unsaved = append(unsaved, places...)
 
-		// Not ctx: after Ctrl+C, what was already found is still saved.
-		count, err := services.SendToSheet(context.Background(), sheet_url, sheet_token, unsaved)
+		count, err := save(unsaved)
 		if err != nil {
 			log.Println("Warning: not saved, will retry:", err)
 		} else {
@@ -82,13 +90,13 @@ func main() {
 			break
 		}
 		searched += len(batch)
-		fmt.Printf("%s Areas searched: %d of %d, places found: %d (%d outside the city left out), added in the sheet so far: %d\n",
-			label, searched, len(searches), found, found-len(places), added)
+		fmt.Printf("%s Areas searched: %d of %d, places found: %d (left out: %d outside the city, %d without phone or email), added in the sheet so far: %d\n",
+			label, searched, len(searches), found, found-nearby, nearby-len(places), added)
 	}
 
 	for attempt := 1; len(unsaved) > 0; attempt++ {
 		time.Sleep(5 * time.Second)
-		count, err := services.SendToSheet(context.Background(), sheet_url, sheet_token, unsaved)
+		count, err := save(unsaved)
 		if err == nil {
 			fmt.Println(label, "Saved on retry. Places added in the sheet:", added+count)
 			break
@@ -112,7 +120,8 @@ func planSearches(ctx context.Context, category, cityName string) (dtos.SearchPl
 	path := os.Getenv("COUNTRY_DATA")
 	if path == "" {
 		localities, err := services.DiscoverLocalities(ctx, cityName)
-		plan := dtos.SearchPlan{Label: cityName}
+		plan := dtos.SearchPlan{Label: cityName, City: cityName,
+			Country: helpers.EnvOr("COUNTRY", "India"), State: os.Getenv("STATE")}
 		for _, l := range localities {
 			plan.Searches = append(plan.Searches, dtos.Search{Query: fmt.Sprintf("%s in %s, %s", category, l.Name, cityName)})
 		}
@@ -144,7 +153,7 @@ func chooseCity(ctx context.Context, data *services.CountryData, name string) (d
 		}
 		cities = slices.DeleteFunc(all, func(c dtos.City) bool { return c.State != "" })
 		for i := range cities {
-			cities[i].State = os.Getenv("STATE")
+			cities[i].State = data.StateName(ctx, os.Getenv("STATE"))
 		}
 		if len(cities) > 0 {
 			fmt.Printf("Note: the map does not say which state %s is in; using %s\n", cities[0].Name, cities[0].State)

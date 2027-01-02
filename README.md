@@ -61,12 +61,21 @@ The images contain OpenStreetMap data, © OpenStreetMap contributors, under the 
 
 ## Google Sheets setup
 
-Use the provided script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs). It creates or updates a `Leads` tab, prevents duplicate entries using the Google Maps link, and returns the number of added rows.
+The script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs) saves leads in your Google Drive, creating folders, sheets and tabs as needed:
 
-1. Open the Google Sheet where leads should be saved and select **Extensions > Apps Script**.
-2. Replace the default code with the contents of the script, and change `TOKEN` to a private token of your choice. Set the same token as `SHEET_TOKEN` in `.env`.
-3. Select **Deploy > New deployment**, choose **Web app**, set **Execute as** to your account, and configure access according to your organization's policy.
-4. Copy the generated web app URL into `SHEET_URL` in `.env`.
+```
+Leads / <country> / <business type> / <state> (Google Sheet) / <city> (tab)
+```
+
+1. Open [script.google.com](https://script.google.com) with the Google account that should own the leads, select **New project**, and replace the sample code with the script.
+2. Change `TOKEN` to a long random secret and save. Set the same value as `SHEET_TOKEN` in `.env`.
+3. Choose the `setup` function, select **Run**, and allow access. It creates the `Leads` folder.
+4. Select **Deploy > New deployment > Web app**, set **Execute as** to **Me** and **Who has access** to **Anyone**. Requests without the token are rejected.
+5. Copy the web app URL into `SHEET_URL` in `.env`.
+
+After changing the script later, use **Deploy > Manage deployments > Edit > New version**, which keeps the same URL.
+
+Only places with a phone number or a real email are saved; placeholder emails such as `user@domain.com` are removed first. A place already in the city's tab is skipped.
 
 ## Run without Docker for the scraper
 

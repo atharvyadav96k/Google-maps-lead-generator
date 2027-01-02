@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-func SendToSheet(ctx context.Context, scriptURL, token string, places []dtos.Place) (int, error) {
-	if len(places) == 0 {
+func SendToSheet(ctx context.Context, scriptURL string, leads dtos.WebhookRequest) (int, error) {
+	if len(leads.Places) == 0 {
 		return 0, nil
 	}
 
-	body, err := json.Marshal(dtos.WebhookRequest{Token: token, Places: places})
+	body, err := json.Marshal(leads)
 	if err != nil {
-		return 0, fmt.Errorf("encode places: %w", err)
+		return 0, fmt.Errorf("encode leads: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scriptURL, bytes.NewReader(body))

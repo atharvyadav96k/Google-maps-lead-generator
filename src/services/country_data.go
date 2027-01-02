@@ -65,9 +65,21 @@ func (d *CountryData) FindCities(ctx context.Context, name, state string) ([]dto
 	return cities, rows.Err()
 }
 
+// StateName returns the full name for a state typed as a code or in another case, such as NY.
+func (d *CountryData) StateName(ctx context.Context, state string) string {
+	var name string
+	err := d.db.QueryRowContext(ctx, "SELECT state FROM cities WHERE instr(state_names, ?) > 0 LIMIT 1",
+		"|"+normalize(state)+"|").Scan(&name)
+	if err != nil {
+		return state
+	}
+	return name
+}
+
 // Plan has one search per locality, plus grid points where few localities are mapped.
 func (d *CountryData) Plan(ctx context.Context, category string, city dtos.City) (dtos.SearchPlan, error) {
 	plan := dtos.SearchPlan{Label: city.String() + ", " + d.Country,
+		Country: d.Country, State: city.State, City: city.Name,
 		Latitude: city.Latitude, Longitude: city.Longitude, RadiusKm: marginKm}
 
 	rows, err := d.db.QueryContext(ctx,

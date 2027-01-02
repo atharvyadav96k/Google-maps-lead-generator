@@ -29,6 +29,9 @@ func (c City) String() string {
 // SearchPlan is everything to search for one city. RadiusKm is 0 when the city's position is unknown.
 type SearchPlan struct {
 	Label     string
+	Country   string
+	State     string
+	City      string
 	Searches  []Search
 	Latitude  float64
 	Longitude float64
