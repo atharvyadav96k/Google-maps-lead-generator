@@ -41,17 +41,17 @@ var sheetColumns = []sheetColumn{
 
 const placeIDTitle = "Place ID"
 
-// SaveLocal adds the leads to <dir>/<country>/<business type>/<state>.xlsx in the city's tab.
-// It returns how many were new and how many the tab holds now.
+// SaveLocal adds the leads to <dir>/<country>/<state>/<city>/<business type>.xlsx.
+// It returns how many were new and how many the file holds now.
 func SaveLocal(dir string, leads dtos.WebhookRequest) (added, total int, err error) {
-	folder := filepath.Join(dir, fileName(leads.Country), fileName(leads.BusinessType))
+	folder := filepath.Join(dir, fileName(leads.Country), fileName(cmp.Or(leads.State, "No state")), fileName(leads.City))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return 0, 0, err
 	}
-	state := fileName(cmp.Or(leads.State, "No state"))
-	path := filepath.Join(folder, state+".xlsx")
+	name := fileName(leads.BusinessType)
+	path := filepath.Join(folder, name+".xlsx")
 
-	unlock, err := lockFile(filepath.Join(folder, "."+state+".lock"))
+	unlock, err := lockFile(filepath.Join(folder, "."+name+".lock"))
 	if err != nil {
 		return 0, 0, err
 	}
@@ -66,14 +66,12 @@ func SaveLocal(dir string, leads dtos.WebhookRequest) (added, total int, err err
 	}
 	defer book.Close()
 
-	tab := tabName(leads.City)
+	tab := book.GetSheetName(0)
 	if isNew {
-		err = book.SetSheetName(book.GetSheetName(0), tab)
-	} else if i, _ := book.GetSheetIndex(tab); i < 0 {
-		_, err = book.NewSheet(tab)
-	}
-	if err != nil {
-		return 0, 0, err
+		if err := book.SetSheetName(tab, "Leads"); err != nil {
+			return 0, 0, err
+		}
+		tab = "Leads"
 	}
 
 	rows, err := book.GetRows(tab)
@@ -89,7 +87,7 @@ func SaveLocal(dir string, leads dtos.WebhookRequest) (added, total int, err err
 	}
 	idColumn := slices.Index(rows[0], placeIDTitle)
 	if idColumn < 0 {
-		return 0, 0, fmt.Errorf("the tab %s in %s has no column %q", tab, path, placeIDTitle)
+		return 0, 0, fmt.Errorf("%s has no column %q", path, placeIDTitle)
 	}
 	known := map[string]bool{}
 	for _, row := range rows[1:] {
@@ -126,7 +124,7 @@ func SaveLocal(dir string, leads dtos.WebhookRequest) (added, total int, err err
 		return 0, 0, err
 	}
 	// Written next to the real file first, so a crash never leaves a broken one.
-	temp := filepath.Join(folder, "."+state+".tmp.xlsx")
+	temp := filepath.Join(folder, "."+name+".tmp.xlsx")
 	if err := book.SaveAs(temp); err != nil {
 		return 0, 0, err
 	}
@@ -171,15 +169,6 @@ var notInNames = strings.NewReplacer("/", "-", "\\", "-", ":", "-", "*", "-", "?
 
 func fileName(name string) string {
 	return cmp.Or(strings.Trim(notInNames.Replace(name), " ."), "Other")
-}
-
-// tabName keeps to Excel's rules: 31 characters, no apostrophe at either end.
-func tabName(name string) string {
-	name = strings.Trim(fileName(name), "'")
-	if letters := []rune(name); len(letters) > 31 {
-		name = strings.TrimRight(string(letters[:31]), " '")
-	}
-	return name
 }
 
 // SaveProgress records how far one city is, for "cities.sh status".

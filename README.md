@@ -56,7 +56,7 @@ DETACH=1 ./country.sh run usa Austin Gym Texas
 Leads are saved on this computer, in `~/Documents/data` or the folder in `DATA_DIR`; nothing is sent to Google Sheets:
 
 ```
-<country> / <business type> / <state>.xlsx / <city> (tab)
+<country> / <state> / <city> / <business type>.xlsx
 ```
 
 The `Lead Type` column says `No website`, `Social page only`, `Free or shared page` (Linktree, Wix, Just Eat and similar) or `Own website`. It is decided from the link on Google Maps; the website itself is never opened, so no emails are collected. The lists of sites are in [`website.go`](src/services/website.go). Close a file in Excel before the scraper adds to it, or saving there can undo the new leads.

@@ -28,15 +28,19 @@ func TestSaveLocal(t *testing.T) {
 	save("Derry/Londonderry", 1, 1, joe)
 	save("Belfast", 0, 2, joe)
 
-	book, err := excelize.OpenFile(filepath.Join(dir, "United Kingdom", "Cafe", "Northern Ireland.xlsx"))
+	book, err := excelize.OpenFile(filepath.Join(dir, "United Kingdom", "Northern Ireland", "Belfast", "Cafe.xlsx"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer book.Close()
-	if got := book.GetSheetList(); !slices.Equal(got, []string{"Belfast", "Derry-Londonderry"}) {
-		t.Errorf("tabs = %v", got)
+	files, _ := filepath.Glob(filepath.Join(dir, "United Kingdom", "Northern Ireland", "*", "[^.]*"))
+	for i := range files {
+		files[i], _ = filepath.Rel(filepath.Join(dir, "United Kingdom", "Northern Ireland"), files[i])
 	}
-	rows, _ := book.GetRows("Belfast")
+	if !slices.Equal(files, []string{"Belfast/Cafe.xlsx", "Derry-Londonderry/Cafe.xlsx"}) {
+		t.Errorf("files = %v", files)
+	}
+	rows, _ := book.GetRows(book.GetSheetName(0))
 	if len(rows) != 3 || !slices.Equal(rows[1][:4], []string{"Joe", SocialPage, "+442890000000", "https://facebook.com/joe"}) {
 		t.Fatalf("rows = %v", rows)
 	}
@@ -67,15 +71,14 @@ func TestSaveLocalFromTwoScrapers(t *testing.T) {
 	}
 }
 
-func TestTabName(t *testing.T) {
+func TestFileName(t *testing.T) {
 	for name, want := range map[string]string{
 		"St. Albans": "St. Albans",
 		"A/B [c]":    "A-B (c)",
 		"":           "Other",
-		"Llanfairpwllgwyngyllgogerychwyrndrobwll": "Llanfairpwllgwyngyllgogerychwyr",
 	} {
-		if got := tabName(name); got != want {
-			t.Errorf("tabName(%q) = %q, want %q", name, got, want)
+		if got := fileName(name); got != want {
+			t.Errorf("fileName(%q) = %q, want %q", name, got, want)
 		}
 	}
 }
