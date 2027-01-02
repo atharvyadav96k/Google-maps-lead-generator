@@ -35,6 +35,7 @@ cd map-service
 | `./osm.sh list ward Pune` | Any other type: `village`, `ward`, `locality`, ... |
 | `./osm.sh count` | Locations by type |
 | `./osm.sh update` | Get a newer map file, if there is one, and re-import it |
+| `COUNTRY=India ./osm.sh export` | Write the SQLite file that the country images use; needs `sqlite3` |
 | `./osm.sh seed` | Save the imported data to `sql/seed.sql.xz` for new machines |
 
 An interrupted download resumes when you run the command again. An import runs in
@@ -63,7 +64,8 @@ the first of these that exists:
 1. A municipal boundary (level 8), city polygon or level 9 area with the city's name.
 2. A larger area with the city's name, if its size is plausible for the population.
    Pune uses "Pune City Subdistrict", which is smaller than today's municipal limits.
-3. A circle sized from the population, at about 10,000 people per km².
+3. A circle sized from the population, at `CITY_DENSITY` people per km² (10,000 for India,
+   2,000 elsewhere).
 
 The `city` object in the response shows which one was used: `area_source` is
 `osm_boundary` or `estimated_radius`, and `boundary_name` names the boundary.

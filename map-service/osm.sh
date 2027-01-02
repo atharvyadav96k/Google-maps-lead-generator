@@ -10,8 +10,10 @@ DATA_DIR="${OSM_DATA_DIR:-$SERVICE_DIR/../data/osm}"
 
 # Any Geofabrik extract works, e.g. OSM_REGION=asia/india/western-zone for a smaller one.
 REGION="${OSM_REGION:-asia/india}"
-NAME="${REGION##*/}"
-LATEST_URL="https://download.geofabrik.de/$REGION-latest.osm.pbf"
+# MAP_URL is the full address of any other .osm.pbf file and replaces OSM_REGION.
+LATEST_URL="${MAP_URL:-https://download.geofabrik.de/$REGION-latest.osm.pbf}"
+NAME="$(basename "$LATEST_URL" .osm.pbf)"
+NAME="${NAME%-latest}"
 
 PBF="$DATA_DIR/$NAME-latest.osm.pbf"
 VERSION_FILE="$DATA_DIR/$NAME-latest.version"       # which dated Geofabrik file $PBF is
@@ -22,6 +24,10 @@ EXTRACT_VERSION="$DATA_DIR/$NAME-extract.version"   # which map file the extract
 
 PLACE_TYPES="city,town,village,suburb,neighbourhood,quarter,locality,hamlet"
 
+# People per km2, used to judge how big a city should be when its boundary is unclear.
+case "$NAME" in india|*-zone) CITY_DENSITY="${CITY_DENSITY:-10000}" ;; *) CITY_DENSITY="${CITY_DENSITY:-2000}" ;; esac
+
+# "local" means a PostgreSQL server on this machine instead of a container.
 DB_CONTAINER="${DB_CONTAINER:-leadgen-postgres}"
 API_ADDR="${API_ADDR:-127.0.0.1:8080}"
 
@@ -84,8 +90,11 @@ cmd_download() {
   done
 
   log "verifying checksum"
-  md5="$(curl -fsSL --retry 3 "$url.md5" | cut -d' ' -f1)" || die "could not fetch $url.md5; run again"
-  if ! echo "$md5  $part" | md5sum -c --quiet -; then
+  if ! md5="$(curl -fsSL --retry 3 "$url.md5" | cut -d' ' -f1)"; then
+    [[ "$url" != *geofabrik.de/* ]] || die "could not fetch $url.md5; run again"
+    log "no checksum published for this file, checking only that it is readable"
+    osmium fileinfo "$part" -F pbf >/dev/null || die "$url is not a readable .osm.pbf file"
+  elif ! echo "$md5  $part" | md5sum -c --quiet -; then
     rm -f "$part" "$part.url"
     die "checksum mismatch, corrupt download removed; run again"
   fi
@@ -134,6 +143,11 @@ cmd_extract() {
 }
 
 need_db() {
+  if [[ "$DB_CONTAINER" == local ]]; then
+    need psql
+    DB_USER="${DB_USER:-postgres}" DB_NAME="${DB_NAME:-postgres}"
+    return
+  fi
   need docker
   [[ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" == "true" ]] \
     || die "container '$DB_CONTAINER' is not running; start it with: docker start $DB_CONTAINER"
@@ -141,7 +155,11 @@ need_db() {
   DB_NAME="${DB_NAME:-$(docker exec "$DB_CONTAINER" printenv POSTGRES_DB || echo "$DB_USER")}"
 }
 
-db() { docker exec -i "$DB_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"; }
+db() {
+  local run=(docker exec -i "$DB_CONTAINER")
+  [[ "$DB_CONTAINER" != local ]] || run=()
+  "${run[@]}" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "$@"
+}
 
 imported_version() {
   db -At -v source="$NAME" <<< "SELECT version FROM osm.imports WHERE source = :'source' ORDER BY id DESC LIMIT 1"
@@ -167,7 +185,7 @@ cmd_import() {
   db -c "\\copy osm.staging_members FROM STDIN" < "$MEMBERS_TSV"
 
   log "building locations, boundaries and relationships"
-  db -v source="$NAME" -v version="$version" < "$SERVICE_DIR/sql/transform.sql" \
+  db -v source="$NAME" -v version="$version" -v density="$CITY_DENSITY" < "$SERVICE_DIR/sql/transform.sql" \
     || die "import failed; the previously imported data is unchanged"
   db <<< 'TRUNCATE osm.staging_features, osm.staging_members'
   log "import finished"
@@ -184,6 +202,37 @@ cmd_seed() {
     | xz -T0 -6 > "$out.part"
   mv "$out.part" "$out"
   log "done ($(size "$out"))"
+}
+
+# One SQLite file with everything the scraper needs, so its image needs no PostgreSQL.
+cmd_export() {
+  need_db; need sqlite3 "Install it with: sudo apt-get install -y sqlite3"
+  [[ -n "${COUNTRY:-}" ]] || die "set COUNTRY to the name used in searches, e.g. COUNTRY='United States'"
+  local out="${1:-$DATA_DIR/$NAME.db}" tmp
+  tmp="$(mktemp -d)"
+  db -v density="$CITY_DENSITY" < <(cat "$SERVICE_DIR/sql/export.sql"
+    echo "\\copy (SELECT * FROM export_city ORDER BY id) TO STDOUT WITH (FORMAT csv)") > "$tmp/cities.csv"
+  db -v density="$CITY_DENSITY" < <(cat "$SERVICE_DIR/sql/export.sql"
+    echo "\\copy (SELECT * FROM export_area ORDER BY city_id, position) TO STDOUT WITH (FORMAT csv)") > "$tmp/areas.csv"
+  rm -f "$out"
+  sqlite3 -bail "$out" <<SQL
+CREATE TABLE cities (id INTEGER PRIMARY KEY, name TEXT, names TEXT, state TEXT, state_names TEXT,
+                     place_rank INTEGER, population INTEGER, latitude REAL, longitude REAL);
+CREATE TABLE areas (city_id INTEGER, position INTEGER, name TEXT, latitude REAL, longitude REAL, zoom INTEGER,
+                    PRIMARY KEY (city_id, position)) WITHOUT ROWID;
+CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT);
+.mode csv
+.import $tmp/cities.csv cities
+.import $tmp/areas.csv areas
+INSERT INTO info VALUES ('country', '${COUNTRY//\'/\'\'}'), ('map_version', '$(imported_version)'),
+  ('attribution', '(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright');
+SQL
+  rm -rf "$tmp"
+  [[ "$(sqlite3 "$out" 'SELECT count(*) FROM cities')" -gt 0 ]] || die "no cities found in this map"
+  local stateless
+  stateless="$(sqlite3 "$out" "SELECT count(*) FROM cities WHERE state = ''")"
+  (( stateless == 0 )) || log "note: the state of $stateless cities is unknown"
+  log "exported $(sqlite3 "$out" "SELECT (SELECT count(*) FROM cities) || ' cities and ' || (SELECT count(*) FROM areas) || ' search areas'") to $out ($(size "$out"))"
 }
 
 cmd_status() {
@@ -314,6 +363,7 @@ Pipeline (each step is skipped when already done)
   download [--update]    fetch the map file; --update gets a newer one if there is one
   extract [--force]      pull places and boundaries out of the map file
   import [--force]       load the extract into PostgreSQL
+  export [file]          write the SQLite file the scraper image uses; needs COUNTRY
   update                 download --update, then extract and import
   seed                   save the imported data to sql/seed.sql.xz, which new machines start from
 
@@ -330,7 +380,7 @@ Check and serve
   api                    run the HTTP API on $API_ADDR
   test-api               call every endpoint of the running API
 
-Settings (environment): OSM_REGION=$REGION DB_CONTAINER=$DB_CONTAINER API_ADDR=$API_ADDR
+Settings (environment): MAP_URL=$LATEST_URL CITY_DENSITY=$CITY_DENSITY DB_CONTAINER=$DB_CONTAINER API_ADDR=$API_ADDR
 Map data (c) OpenStreetMap contributors, ODbL 1.0
 TXT
 }
@@ -340,7 +390,7 @@ shift || true
 case "$command" in
   all)            cmd_download; cmd_extract; cmd_import ;;
   update)         cmd_download --update; cmd_extract; cmd_import ;;
-  download|extract|import|seed|status|count|search|list|verify|api) "cmd_$command" "$@" ;;
+  download|extract|import|seed|export|status|count|search|list|verify|api) "cmd_$command" "$@" ;;
   suburbs)        cmd_list suburb "$@" ;;
   neighbourhoods) cmd_list neighbourhood "$@" ;;
   test-api)       cmd_test_api ;;

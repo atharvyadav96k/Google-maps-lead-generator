@@ -42,7 +42,9 @@ services:
       start_interval: 1s
 
   scraper:
-    build: ./src
+    build:
+      context: .
+      target: scraper
     profiles: [scrape]
     init: true
     shm_size: 1gb

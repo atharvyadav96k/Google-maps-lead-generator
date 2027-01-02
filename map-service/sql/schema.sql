@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS osm.locations (
     updated_at   timestamptz NOT NULL DEFAULT now(),
     UNIQUE (osm_type, osm_id)
 );
+
+ALTER TABLE osm.locations ADD COLUMN IF NOT EXISTS state_fips text;
 CREATE INDEX IF NOT EXISTS locations_search_idx    ON osm.locations USING gin (search_text gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS locations_geom_idx      ON osm.locations USING gist (geom);
 CREATE INDEX IF NOT EXISTS locations_type_idx      ON osm.locations (place_type);

@@ -3,7 +3,7 @@ package dtos
 import "time"
 
 type ScrapeConfig struct {
-	Queries      []string
+	Searches     []Search
 	Language     string
 	Depth        int // how far to scroll the result list (higher = more places)
 	ExtractEmail bool
@@ -11,9 +11,9 @@ type ScrapeConfig struct {
 	Timeout      time.Duration
 }
 
-func DefaultScrapeConfig(queries ...string) ScrapeConfig {
+func DefaultScrapeConfig(searches ...Search) ScrapeConfig {
 	return ScrapeConfig{
-		Queries:      queries,
+		Searches:     searches,
 		Language:     "en",
 		Depth:        10,
 		ExtractEmail: true,

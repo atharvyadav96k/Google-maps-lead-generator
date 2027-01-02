@@ -17,7 +17,9 @@ FROM (
            '|' || (SELECT string_agg(DISTINCT replace(osm.norm(n), '|', ' '), '|')
                    FROM unnest(ARRAY[p->>'name', p->>'name:en', p->>'official_name', p->>'short_name']
                         || string_to_array(p->>'alt_name', ';') || string_to_array(p->>'alt_name:en', ';')
-                        || string_to_array(p->>'old_name', ';') || string_to_array(p->>'old_name:en', ';')) n
+                        || string_to_array(p->>'old_name', ';') || string_to_array(p->>'old_name:en', ';')
+                        -- State codes such as CA, from US-CA.
+                        || CASE WHEN p->>'admin_level' = '4' THEN ARRAY[split_part(p->>'ISO3166-2', '-', 2)] END) n
                    WHERE btrim(n) <> '') || '|' AS search_text,
            CASE WHEN p->>'place' IN ('city','town','village','suburb','neighbourhood',
                                      'quarter','locality','hamlet') THEN p->>'place'
@@ -27,6 +29,8 @@ FROM (
                      AND COALESCE(p->>'name', p->>'name:en') !~ '^[\d\s]+$' THEN 'ward' END AS place_type,
            CASE WHEN p->>'boundary' IN ('administrative', 'local_authority') AND p->>'admin_level' ~ '^\d{1,2}$'
                 THEN (p->>'admin_level')::smallint END AS admin_level,
+           CASE WHEN p->>'admin_level' = '6'
+                THEN left(COALESCE(p->>'nist:state_fips', p->>'nist:fips_code', p->>'FIPS'), 2) END AS state_fips,
            CASE WHEN p->>'population' ~ '^[\d, ]{1,14}$'
                 THEN NULLIF(regexp_replace(p->>'population', '\D', '', 'g'), '')::bigint END AS population,
            CASE WHEN GeometryType(g) = 'POINT' THEN g
@@ -47,13 +51,14 @@ ORDER BY osm_type, osm_id;
 
 \echo '  2/6 saving locations and boundaries'
 INSERT INTO osm.locations AS l (osm_type, osm_id, name, name_en, search_text, place_type,
-                                admin_level, population, latitude, longitude, geom, source)
+                                admin_level, state_fips, population, latitude, longitude, geom, source)
 SELECT osm_type, osm_id, name, name_en, search_text, COALESCE(place_type, 'administrative'),
-       admin_level, population, ST_Y(pt), ST_X(pt), pt, :'source'
+       admin_level, state_fips, population, ST_Y(pt), ST_X(pt), pt, :'source'
 FROM feature, LATERAL (SELECT ST_PointOnSurface(geom) AS pt) s
 ON CONFLICT (osm_type, osm_id) DO UPDATE SET
     name = EXCLUDED.name, name_en = EXCLUDED.name_en, search_text = EXCLUDED.search_text,
     place_type = EXCLUDED.place_type, admin_level = EXCLUDED.admin_level,
+    state_fips = EXCLUDED.state_fips,
     population = EXCLUDED.population, latitude = EXCLUDED.latitude,
     longitude = EXCLUDED.longitude, geom = EXCLUDED.geom, source = EXCLUDED.source,
     parent_id = NULL, boundary_id = NULL, canonical_id = NULL, updated_at = now();
@@ -108,7 +113,7 @@ LATERAL (VALUES (n), (regexp_replace(n,
 
 CREATE TEMP TABLE expected ON COMMIT DROP AS
 SELECT id, place_type, geom, population,
-       GREATEST(COALESCE(population / 10000.0, 0),
+       GREATEST(COALESCE(population / :density::numeric, 0),
                 CASE place_type WHEN 'city' THEN 78 ELSE 12 END) AS km2
 FROM osm.locations WHERE place_type IN ('city', 'town');
 
@@ -133,7 +138,7 @@ FROM (SELECT p.place_id, a.area_id
 JOIN inside i ON i.location_id = c.place_id AND i.area_id = c.area_id
 LEFT JOIN expected e ON e.id = c.place_id
 WHERE CASE WHEN e.id IS NULL            THEN COALESCE(i.admin_level, 9) >= 8
-           WHEN i.admin_level IN (6, 7) THEN i.area_km2 BETWEEN e.km2 * 0.1 AND e.km2 * 3
+           WHEN i.admin_level IN (5, 6, 7) THEN i.area_km2 BETWEEN e.km2 * 0.1 AND e.km2 * 3
            ELSE COALESCE(i.admin_level, 9) >= 8 AND i.area_km2 >= e.km2 * 0.1 END;
 
 CREATE TEMP TABLE owner ON COMMIT DROP AS
@@ -145,7 +150,7 @@ UPDATE osm.locations l SET canonical_id = o.place_id FROM owner o WHERE l.id = o
 
 UPDATE osm.locations l SET boundary_id = o.area_id
 FROM (SELECT DISTINCT ON (place_id) place_id, area_id FROM owner
-      ORDER BY place_id, CASE WHEN admin_level = 8 THEN 0 WHEN admin_level IN (6, 7) THEN 2 ELSE 1 END,
+      ORDER BY place_id, CASE WHEN admin_level = 8 THEN 0 WHEN admin_level IN (6, 7) THEN 2 WHEN admin_level = 5 THEN 3 ELSE 1 END,
                area_km2 DESC) o
 WHERE l.id = o.place_id;
 

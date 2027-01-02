@@ -31,7 +31,7 @@ func (c *placeCollector) Run(_ context.Context, results <-chan scrapemate.Result
 }
 
 func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place, error) {
-	if len(cfg.Queries) == 0 {
+	if len(cfg.Searches) == 0 {
 		return nil, errors.New("no search queries given")
 	}
 
@@ -42,7 +42,7 @@ func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place,
 	defer stop()
 
 	monitor := exiter.New()
-	monitor.SetSeedCount(len(cfg.Queries))
+	monitor.SetSeedCount(len(cfg.Searches))
 	monitor.SetCancelFunc(stop)
 	go monitor.Run(runCtx)
 
@@ -81,17 +81,17 @@ func ScrapeGoogleMaps(ctx context.Context, cfg dtos.ScrapeConfig) ([]dtos.Place,
 func buildJobs(cfg dtos.ScrapeConfig, monitor exiter.Exiter) []scrapemate.IJob {
 	seen := deduper.New()
 
-	jobs := make([]scrapemate.IJob, 0, len(cfg.Queries))
+	jobs := make([]scrapemate.IJob, 0, len(cfg.Searches))
 
-	for _, query := range cfg.Queries {
+	for _, search := range cfg.Searches {
 		job := gmaps.NewGmapJob(
 			"",
 			cfg.Language,
-			query,
+			search.Query,
 			cfg.Depth,
 			cfg.ExtractEmail,
-			"",
-			0,
+			search.Coordinates,
+			search.Zoom,
 			gmaps.WithExitMonitor(monitor),
 			gmaps.WithDeduper(seen),
 		)

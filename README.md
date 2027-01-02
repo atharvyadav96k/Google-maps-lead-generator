@@ -33,6 +33,32 @@ Results are saved to the sheet after every 5 localities. If a save fails, those 
 
 The database and API keep running between scrapes. `docker compose down` stops them and keeps the data; `docker compose down -v` also deletes the database. The database gets a free port on `127.0.0.1`; set `DB_PORT=5432` in `.env` for a fixed one.
 
+## One image per country
+
+Build an image that holds the scraper and one country's cities, then run it without a database or API:
+
+```bash
+./country.sh build usa north-america/us "United States"   # leadgen:usa
+./country.sh run usa Austin Gym Texas                     # container leadgen-usa-austin-gym
+```
+
+The second argument of `build` is a [Geofabrik](https://download.geofabrik.de/) region or the full URL of any `.osm.pbf` file, and the third is the country name used in the searches. The whole USA is a 12.4 GB download; a single state such as `north-america/us/california` is much smaller. The map stays in Docker's build cache, so later builds skip the download until Docker clears that cache. `MAP_REFRESH=1` gets a newer map.
+
+`run` asks for the city and category if you leave them out, and for the state when several states have a city with that name. To run several at once, start each in the background:
+
+```bash
+DETACH=1 ./country.sh run usa Austin Gym Texas
+./country.sh list                                # what each container is doing
+./country.sh logs leadgen-usa-austin-gym
+./country.sh stop leadgen-usa-austin-gym         # saves what was found, then stops
+```
+
+Cities with fewer than 10 mapped localities are also searched on a grid of points across the city. Places far outside the city are left out, because Google mixes in results from near the computer that is searching.
+
+`CITY_DENSITY` (people per km²) sets how large a city is assumed to be when its boundary is unclear: 10000 for India and 2000 elsewhere, unless you set it when building.
+
+The images contain OpenStreetMap data, © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright).
+
 ## Google Sheets setup
 
 Use the provided script in [`sheet-script/sheet-script.gs`](sheet-script/sheet-script.gs). It creates or updates a `Leads` tab, prevents duplicate entries using the Google Maps link, and returns the number of added rows.

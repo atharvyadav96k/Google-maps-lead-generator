@@ -10,12 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 )
 
 const (
-	batchSize       = 5 // localities searched between saves to the sheet
+	batchSize       = 5 // areas searched between saves to the sheet
 	timeoutPerQuery = 2 * time.Minute
 )
 
@@ -34,31 +35,27 @@ func main() {
 		log.Fatal(err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	localities, err := services.DiscoverLocalities(ctx, city)
+	plan, err := planSearches(context.Background(), category, city)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("Localities found in", city+":", len(localities))
-
-	if len(localities) == 0 {
-		log.Fatal("No localities to search in ", city)
+	searches := plan.Searches
+	if len(searches) == 0 {
+		log.Fatal("No areas to search in ", city)
 	}
+	label := "[" + plan.Label + " | " + category + "]"
+	fmt.Println(label, "Areas to search:", len(searches))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	var unsaved []dtos.Place
 	var scrapeErr error
 	searched, added := 0, 0
 
-	for batch := range slices.Chunk(localities, batchSize) {
-		queries := make([]string, 0, len(batch))
-		for _, l := range batch {
-			queries = append(queries, fmt.Sprintf("%s in %s, %s", category, l.Name, city))
-		}
-
-		cfg := dtos.DefaultScrapeConfig(queries...)
-		cfg.Timeout = time.Duration(len(queries)) * timeoutPerQuery
+	for batch := range slices.Chunk(searches, batchSize) {
+		cfg := dtos.DefaultScrapeConfig(batch...)
+		cfg.Timeout = time.Duration(len(batch)) * timeoutPerQuery
 		places, err := services.ScrapeGoogleMaps(ctx, cfg)
 		if err != nil {
 			log.Println("Warning:", err)
@@ -67,6 +64,8 @@ func main() {
 				break
 			}
 		}
+		found := len(places)
+		places = plan.Nearby(places)
 		unsaved = append(unsaved, places...)
 
 		// Not ctx: after Ctrl+C, what was already found is still saved.
@@ -79,18 +78,19 @@ func main() {
 		}
 
 		if ctx.Err() != nil {
-			fmt.Println("Stopped early. Places added in the sheet:", added)
+			fmt.Println(label, "Stopped early. Places added in the sheet:", added)
 			break
 		}
 		searched += len(batch)
-		fmt.Printf("Localities searched: %d of %d, places added in the sheet: %d\n", searched, len(localities), added)
+		fmt.Printf("%s Areas searched: %d of %d, places found: %d (%d outside the city left out), added in the sheet so far: %d\n",
+			label, searched, len(searches), found, found-len(places), added)
 	}
 
 	for attempt := 1; len(unsaved) > 0; attempt++ {
 		time.Sleep(5 * time.Second)
 		count, err := services.SendToSheet(context.Background(), sheet_url, sheet_token, unsaved)
 		if err == nil {
-			fmt.Println("Saved on retry. Places added in the sheet:", added+count)
+			fmt.Println(label, "Saved on retry. Places added in the sheet:", added+count)
 			break
 		}
 		log.Println("Warning: retry failed:", err)
@@ -100,6 +100,86 @@ func main() {
 	}
 
 	if scrapeErr != nil {
-		log.Fatalf("Stopped after %d of %d localities: %v", searched, len(localities), scrapeErr)
+		log.Fatalf("Stopped after %d of %d areas: %v", searched, len(searches), scrapeErr)
 	}
+	if searched == len(searches) {
+		fmt.Println(label, "Finished. Places added in the sheet:", added)
+	}
+}
+
+// planSearches uses the country data built into the image, or the location API when there is none.
+func planSearches(ctx context.Context, category, cityName string) (dtos.SearchPlan, error) {
+	path := os.Getenv("COUNTRY_DATA")
+	if path == "" {
+		localities, err := services.DiscoverLocalities(ctx, cityName)
+		plan := dtos.SearchPlan{Label: cityName}
+		for _, l := range localities {
+			plan.Searches = append(plan.Searches, dtos.Search{Query: fmt.Sprintf("%s in %s, %s", category, l.Name, cityName)})
+		}
+		return plan, err
+	}
+
+	data, err := services.OpenCountryData(path)
+	if err != nil {
+		return dtos.SearchPlan{}, err
+	}
+	defer data.Close()
+
+	city, err := chooseCity(ctx, data, cityName)
+	if err != nil {
+		return dtos.SearchPlan{}, err
+	}
+	return data.Plan(ctx, category, city)
+}
+
+func chooseCity(ctx context.Context, data *services.CountryData, name string) (dtos.City, error) {
+	cities, err := data.FindCities(ctx, name, os.Getenv("STATE"))
+	if err != nil {
+		return dtos.City{}, err
+	}
+	if len(cities) == 0 { // the map may not know this city's state
+		all, err := data.FindCities(ctx, name, "")
+		if err != nil {
+			return dtos.City{}, err
+		}
+		cities = slices.DeleteFunc(all, func(c dtos.City) bool { return c.State != "" })
+		for i := range cities {
+			cities[i].State = os.Getenv("STATE")
+		}
+		if len(cities) > 0 {
+			fmt.Printf("Note: the map does not say which state %s is in; using %s\n", cities[0].Name, cities[0].State)
+		}
+	}
+	if len(cities) == 0 {
+		return dtos.City{}, fmt.Errorf("no city or town called %q in the map of %s (state: %q)", name, data.Country, os.Getenv("STATE"))
+	}
+
+	// Within one state the most important match is used.
+	var choices []dtos.City
+	for _, c := range cities {
+		if !slices.ContainsFunc(choices, func(o dtos.City) bool { return o.State == c.State }) {
+			choices = append(choices, c)
+		}
+	}
+	if len(choices) == 1 {
+		if len(cities) > 1 {
+			fmt.Printf("Note: %d places are called %s; using the one with population %d\n",
+				len(cities), choices[0], choices[0].Population)
+		}
+		return choices[0], nil
+	}
+
+	fmt.Printf("%q is in more than one state:\n", name)
+	for i, c := range choices {
+		fmt.Printf("  %d. %s (population %d, %d areas)\n", i+1, c, c.Population, c.Areas)
+	}
+	answer, err := helpers.Ask("Number of the right one: ")
+	if err != nil {
+		return dtos.City{}, fmt.Errorf("set STATE to choose one: %w", err)
+	}
+	n, err := strconv.Atoi(answer)
+	if err != nil || n < 1 || n > len(choices) {
+		return dtos.City{}, fmt.Errorf("%q is not a number from 1 to %d", answer, len(choices))
+	}
+	return choices[n-1], nil
 }

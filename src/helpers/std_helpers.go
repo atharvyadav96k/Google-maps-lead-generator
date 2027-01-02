@@ -16,6 +16,15 @@ func EnvOrAsk(key, question string) (string, error) {
 	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
 		return value, nil
 	}
+	answer, err := Ask(question)
+	if err != nil {
+		return "", fmt.Errorf("no answer given; run in a terminal or set %s: %w", key, err)
+	}
+	return answer, nil
+}
+
+// Ask repeats the question in the terminal until something is typed.
+func Ask(question string) (string, error) {
 	for {
 		fmt.Print(question)
 		line, err := stdin.ReadString('\n')
@@ -24,7 +33,7 @@ func EnvOrAsk(key, question string) (string, error) {
 		}
 		if err != nil {
 			fmt.Println()
-			return "", fmt.Errorf("no answer given; run in a terminal or set %s: %w", key, err)
+			return "", err
 		}
 	}
 }

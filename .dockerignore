@@ -1,0 +1,6 @@
+*
+!src
+!map-service/osm.sh
+!map-service/sql
+map-service/sql/seed.sql.xz
+**/*.env
