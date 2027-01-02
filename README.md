@@ -2,7 +2,7 @@
 
 ## About
 
-Google Maps Lead Generator is a Go-based tool that searches Google Maps for businesses and collects lead details such as name, category, address, phone number, website, rating, reviews, location, and available email addresses. It can export collected results directly to Google Sheets through a Google Apps Script webhook.
+Google Maps Lead Generator is a Go-based tool that searches Google Maps for businesses and collects lead details such as name, category, address, phone number, website, rating, reviews and location. It marks which businesses have no website of their own. Results are saved as Excel files on your computer, or sent to Google Sheets through a Google Apps Script webhook.
 
 The tool can help sales teams, agencies, researchers, and local businesses build targeted lead lists. It is suitable for prospecting, market research, competitor discovery, and creating business directories. Users should use it responsibly and comply with Google Maps terms, applicable laws, and data protection requirements.
 
@@ -53,16 +53,24 @@ DETACH=1 ./country.sh run usa Austin Gym Texas
 ./country.sh stop leadgen-usa-austin-gym         # saves what was found, then stops
 ```
 
+Leads are saved on this computer, in `~/Documents/data` or the folder in `DATA_DIR`; nothing is sent to Google Sheets:
+
+```
+<country> / <business type> / <state>.xlsx / <city> (tab)
+```
+
+The `Lead Type` column says `No website`, `Social page only`, `Free or shared page` (Linktree, Wix, Just Eat and similar) or `Own website`. It is decided from the link on Google Maps; the website itself is never opened, so no emails are collected. The lists of sites are in [`website.go`](src/services/website.go). Close a file in Excel before the scraper adds to it, or saving there can undo the new leads.
+
 To work through a list of cities, one at a time:
 
 ```bash
-nohup ./cities.sh uk Dentist cities/uk.txt > uk-dentist.log 2>&1 &
-grep -E 'START|DONE|FAILED|BLOCKED|STOPPED' uk-dentist.log
+nohup ./cities.sh usa "Dentist,Cafe" cities/usa.txt > usa.log 2>&1 &
+./cities.sh status      # how much is done, what is running, how long is left
 ```
 
-The three arguments are the image, the business type and a text file with one `City|State` per line. Without the file, the script asks which list in `cities/` to use. Run the same command again after a restart; finished cities are skipped. `GAP=1h` adds a wait between cities.
+The three arguments are the image, one or more business types and a text file with one `City|State` per line. At most two of these commands scrape at the same time (`MAX_LISTS`); the others wait for their turn. Without the file, the script asks which list in `cities/` to use. Run the same command again after a restart; finished cities are skipped. `GAP=1h` adds a wait between cities.
 
-The scraper opens 6 browser pages at once; `PAGES=3` makes it lighter on a small server. Each place is opened once per city. When Google shows its "unusual traffic" page, or two batches in a row show nothing, the scraper saves what it has and stops with `BLOCKED`. `cities.sh` then waits 12 hours (`BLOCK_GAP`) before trying that city again, and gives up after three blocks in a row.
+The scraper opens 3 browser pages at once and restarts each browser after 10 pages, because browsers keep growing. It peaks at about 1.4 GB of memory. `PAGES=6` needs about 2.2 GB. `MEMORY` (normally `3g`) is the most one scraper may use. Each place is opened once per city. When Google shows its "unusual traffic" page, or two batches in a row show nothing, the scraper saves what it has and stops with `BLOCKED`. `cities.sh` then waits 12 hours (`BLOCK_GAP`) before trying that city again, and gives up after three blocks in a row.
 
 Cities with fewer than 10 mapped localities are also searched on a grid of points across the city. Places far outside the city are left out, because Google mixes in results from near the computer that is searching.
 

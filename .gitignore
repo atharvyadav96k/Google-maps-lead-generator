@@ -3,3 +3,4 @@
 /data/osm/
 /finished-*.txt
 *.log
+/.queues/

@@ -31,7 +31,8 @@ func CleanLeads(places []dtos.Place, country string) []dtos.Place {
 	leads := make([]dtos.Place, 0, len(places))
 	for _, p := range places {
 		p.Phone = cleanPhone(p.Phone, callingCodes[country])
-		p.Website = withoutTracking(p.Website)
+		p.Website = withoutTracking(withoutRedirect(p.Website))
+		p.LeadType = LeadType(p.Website)
 		p.Email, p.OtherEmails = pickEmails(p.FoundEmails, p.Website)
 		if p.Phone != "" || p.Email != "" {
 			leads = append(leads, p)

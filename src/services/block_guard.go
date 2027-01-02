@@ -17,8 +17,9 @@ var ErrBlocked = errors.New("google is blocking this computer")
 
 // blockGuard ends the run at the first block page instead of retrying against it.
 type blockGuard struct {
-	blocked atomic.Bool
-	stop    context.CancelFunc
+	blocked  atomic.Bool
+	stop     context.CancelFunc
+	browsers browserReuse
 }
 
 func (g *blockGuard) wrap(job scrapemate.IJob) scrapemate.IJob {
@@ -31,6 +32,7 @@ type guardedJob struct {
 }
 
 func (j *guardedJob) BrowserActions(ctx context.Context, page scrapemate.BrowserPage) scrapemate.Response {
+	defer j.guard.browsers.pageDone(page)
 	return j.IJob.BrowserActions(ctx, &guardedPage{BrowserPage: page, guard: j.guard})
 }
 

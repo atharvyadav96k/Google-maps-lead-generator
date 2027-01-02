@@ -20,7 +20,7 @@ const (
 	batchSize       = 5 // areas searched between saves to the sheet
 	timeoutPerQuery = 2 * time.Minute
 
-	defaultPages    = "6" // browser pages open at the same time
+	defaultPages    = "3" // browser pages open at the same time
 	maxEmptyBatches = 2   // batches in a row without any result count as being blocked
 
 	// cities.sh acts on these exit codes.
@@ -29,9 +29,11 @@ const (
 )
 
 func main() {
+	// With DATA_DIR the leads go to Excel files there, and nothing is sent to Google Sheets.
+	data_dir := os.Getenv("DATA_DIR")
 	sheet_url, sheet_token := os.Getenv("SHEET_URL"), os.Getenv("SHEET_TOKEN")
-	if sheet_url == "" || sheet_token == "" {
-		log.Fatal("SHEET_URL and SHEET_TOKEN are not set; add them to the .env file")
+	if data_dir == "" && (sheet_url == "" || sheet_token == "") {
+		log.Fatal("Set DATA_DIR to save on this computer, or SHEET_URL and SHEET_TOKEN to send to Google Sheets")
 	}
 
 	category, err := helpers.EnvOrAsk("CATEGORY", "What to search for (e.g. Cafe): ")
@@ -57,12 +59,39 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	inSheet := 0
 	save := func(places []dtos.Place) (int, error) {
+		leads := dtos.WebhookRequest{Country: plan.Country, BusinessType: category,
+			State: plan.State, City: plan.City, Places: places}
+		if data_dir != "" {
+			count, total, err := services.SaveLocal(data_dir, leads)
+			if err == nil {
+				inSheet = total
+			}
+			return count, err
+		}
+		leads.Token = sheet_token
 		// Not ctx: after Ctrl+C, what was already found is still saved.
-		return services.SendToSheet(context.Background(), sheet_url, dtos.WebhookRequest{
-			Token: sheet_token, Country: plan.Country, BusinessType: category,
-			State: plan.State, City: plan.City, Places: places})
+		count, err := services.SendToSheet(context.Background(), sheet_url, leads)
+		inSheet += count
+		return count, err
 	}
+	if data_dir != "" {
+		if _, err := save(nil); err != nil {
+			log.Fatal("Cannot save in the data folder: ", err)
+		}
+	}
+
+	progress_file := os.Getenv("PROGRESS_FILE")
+	saveProgress := func(searched int) {
+		if progress_file == "" {
+			return
+		}
+		if err := services.SaveProgress(progress_file, searched, len(searches), inSheet); err != nil {
+			log.Println("Warning: progress not saved:", err)
+		}
+	}
+	saveProgress(0)
 
 	pages, err := strconv.Atoi(helpers.EnvOr("PAGES", defaultPages))
 	if err != nil || pages < 1 {
@@ -108,6 +137,7 @@ func main() {
 		}
 
 		searched += len(batch)
+		saveProgress(searched)
 		listed += result.Listed
 		if result.Empty() {
 			emptyBatches++
@@ -136,6 +166,8 @@ func main() {
 			log.Fatalf("%d places could not be saved to the sheet", len(unsaved))
 		}
 	}
+
+	saveProgress(searched)
 
 	switch {
 	case errors.Is(scrapeErr, services.ErrBlocked):

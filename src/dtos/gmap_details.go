@@ -10,6 +10,7 @@ type Place struct {
 	Email       string   `json:"email"`
 	OtherEmails []string `json:"other_emails"`
 	Website     string   `json:"website"`
+	LeadType    string   `json:"lead_type"`
 	Street      string   `json:"street"`
 	City        string   `json:"city"`
 	State       string   `json:"state"`

@@ -23,6 +23,8 @@ func (p *fakePage) Goto(string, scrapemate.WaitUntilState) (*scrapemate.PageResp
 
 func (p *fakePage) URL() string { return p.url }
 
+func (p *fakePage) Unwrap() any { return nil }
+
 func TestBlockPageStopsTheRun(t *testing.T) {
 	for name, page := range map[string]*fakePage{
 		"status 429":   {status: 429, url: "https://www.google.com/maps/search/Gym"},
