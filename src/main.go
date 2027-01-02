@@ -8,7 +8,6 @@ import (
 	"google-maps-lead-generator/helpers"
 	"google-maps-lead-generator/services"
 	"log"
-	"math/rand/v2"
 	"os"
 	"os/signal"
 	"slices"
@@ -21,11 +20,8 @@ const (
 	batchSize       = 5 // areas searched between saves to the sheet
 	timeoutPerQuery = 2 * time.Minute
 
-	// A random pause between batches keeps the number of requests to Google down.
-	minPause = 30 * time.Second
-	maxPause = 90 * time.Second
-
-	maxEmptyBatches = 2 // batches in a row without any result count as being blocked
+	defaultPages    = "6" // browser pages open at the same time
+	maxEmptyBatches = 2   // batches in a row without any result count as being blocked
 
 	// cities.sh acts on these exit codes.
 	exitBlocked = 3
@@ -68,6 +64,11 @@ func main() {
 			State: plan.State, City: plan.City, Places: places})
 	}
 
+	pages, err := strconv.Atoi(helpers.EnvOr("PAGES", defaultPages))
+	if err != nil || pages < 1 {
+		log.Fatal("PAGES must be a number from 1 up")
+	}
+
 	var unsaved []dtos.Place
 	var scrapeErr error
 	searched, added, listed, emptyBatches := 0, 0, 0, 0
@@ -75,6 +76,7 @@ func main() {
 
 	for batch := range slices.Chunk(searches, batchSize) {
 		cfg := dtos.DefaultScrapeConfig(batch...)
+		cfg.Concurrency = pages
 		cfg.Timeout = time.Duration(len(batch)) * timeoutPerQuery
 		result, err := scraper.Scrape(ctx, cfg)
 		blocked := errors.Is(err, services.ErrBlocked)
@@ -117,20 +119,9 @@ func main() {
 			break
 		}
 
-		pause := time.Duration(0)
-		if searched < len(searches) {
-			pause = minPause + rand.N(maxPause-minPause)
-		}
-		fmt.Printf("%s Areas searched: %d of %d, new places: %d (left out: %d outside the city, %d without phone or email), already seen: %d, added in the sheet so far: %d%s\n",
+		fmt.Printf("%s Areas searched: %d of %d, new places: %d (left out: %d outside the city, %d without phone or email), already seen: %d, added in the sheet so far: %d\n",
 			label, searched, len(searches), len(result.Places), len(result.Places)-len(nearby), len(nearby)-len(leads),
-			result.Listed-result.New, added, pauseText(pause))
-		select {
-		case <-ctx.Done():
-		case <-time.After(pause):
-		}
-		if ctx.Err() != nil {
-			break
-		}
+			result.Listed-result.New, added)
 	}
 
 	for attempt := 1; len(unsaved) > 0; attempt++ {
@@ -158,13 +149,6 @@ func main() {
 		os.Exit(exitStopped)
 	}
 	fmt.Println(label, "Finished. Places added in the sheet:", added)
-}
-
-func pauseText(pause time.Duration) string {
-	if pause == 0 {
-		return ""
-	}
-	return fmt.Sprintf(", next areas in %d seconds", int(pause.Seconds()))
 }
 
 // planSearches uses the country data built into the image, or the location API when there is none.

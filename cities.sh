@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Scrapes a list of cities one at a time, with a long gap between them.
+# Scrapes a list of cities one at a time.
 #   ./cities.sh uk Dentist cities/uk.txt     image leadgen:uk, business type, list of cities
 #   ./cities.sh uk Dentist                   asks which list in cities/ to use
 # Each line of a list is City|State; empty lines and lines starting with # are ignored.
 # Run it again after a stop or restart: finished cities are skipped.
-# GAP is the time between cities, BLOCK_GAP the wait after Google blocks us.
+# GAP=1h adds a wait between cities; BLOCK_GAP is the wait after Google blocks us.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 image="${1:?image name, e.g. uk}"
 category="${2:?business type, e.g. Dentist}"
-gap="${GAP:-3h}"
+gap="${GAP:-0}"
 block_gap="${BLOCK_GAP:-12h}"
 list="${3:-}"
 finished="finished-$image-$category.txt"
@@ -47,7 +47,7 @@ for line in "${lines[@]}"; do
       0)
         echo "$city|$state" >> "$finished"
         blocks=0
-        say "DONE $city, next city in $gap"
+        say "DONE $city"
         sleep "$gap"
         break ;;
       3)

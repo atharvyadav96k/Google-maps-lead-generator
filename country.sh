@@ -16,7 +16,7 @@ Usage:
   $0 run <name> [city] [category] [state]
       e.g. $0 run usa Austin Gym Texas    asks for whatever is left out
       The container is called leadgen-<name>-<city>-<category>; NAME=... picks another name
-      DETACH=1 runs it in the background
+      DETACH=1 runs it in the background; PAGES=3 opens fewer pages at once (normally 6)
   $0 list                             images, and what each container is doing
   $0 logs <container>                 follow one container
   $0 stop <container>                 save what was found, then stop
@@ -54,7 +54,7 @@ cmd_run() {
   CITY="$city" CATEGORY="$category" STATE="$state" \
     docker run "${mode[@]}" --name "$container" --label leadgen.run="$name" \
     --init --shm-size 1g --stop-timeout 120 \
-    -e CITY -e CATEGORY -e STATE -e SHEET_URL -e SHEET_TOKEN "leadgen:$name"
+    -e CITY -e CATEGORY -e STATE -e PAGES="${PAGES:-}" -e SHEET_URL -e SHEET_TOKEN "leadgen:$name"
 }
 
 cmd_list() {
